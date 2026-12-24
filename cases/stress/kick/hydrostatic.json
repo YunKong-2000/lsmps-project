@@ -1,0 +1,22 @@
+{
+  "case": "hydrostatic",
+  "dp_m": 0.03125,
+  "rho_kg_m3": 1000.0,
+  "nu_m2_s": 0.0,
+  "gravity_m_s2": [
+    0.0,
+    -9.81
+  ],
+  "geometry": {
+    "width_m": 1.0,
+    "height_m": 1.5,
+    "water_depth_m": 1.0,
+    "velocity_perturbation_m_s": 1e-06
+  },
+  "wall": "slip",
+  "dt_max_s": 0.005,
+  "end_s": 120,
+  "output": {
+    "field_period_s": 5
+  }
+}

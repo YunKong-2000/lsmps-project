@@ -14,6 +14,7 @@
   "wall": "no_slip",
   "dt_max_s": 0.0002,
   "end_s": 1.5,
-  "shift": {"mode": "zoned"},
+  "spatial": {"surface_mode": "verified", "confirm_radius_over_dp": 1.25},
+  "shift": {"mode": "regular", "repulsion": 0.25},
   "output": {"field_period_s": 0.025}
 }

@@ -3,6 +3,8 @@
   "spatial": {
     "support_over_dp": 3.1,
     "retry_support_over_dp": 3.8,
+    "surface_mode": "legacy",
+    "confirm_radius_over_dp": 1.25,
     "arc_bins": 32,
     "arc_run": 3,
     "arc_radii_over_dp": [0.95, 0.85],
@@ -24,6 +26,7 @@
   },
   "shift": {
     "mode": "off",
+    "repulsion": 0.25,
     "lambda": 0.005,
     "limit_over_dp": 0.01
   },

@@ -87,17 +87,18 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     auto x0=ox.p,y0=oy.p,u0=ou.p,v0=ov.p,x=xp.p,y=yp.p,u=up.p,v=vp.p;
     auto wall=walls.p;
     if(z.dynamic) add_viscosity(c,u0,v0);
-    I badPredict(n);
+    I badPredict(n),predictedClip(n),provisional(n);
+    auto guarded=predictedClip.p,raw=provisional.p;
     auto rejected=badPredict.p;
     Points q{n,total,x,y,faces.p,int(f.segments.size())};
     each(total,LS_FOR(int i){
         if(i<n){
             u[i]=u0[i]+dt*ax;v[i]=v0[i]+dt*ay;
             x[i]=x0[i]+dt*u[i];y[i]=y0[i]+dt*v[i];
-            rejected[i]=0;
+            rejected[i]=guarded[i]=0;
             if(z.dynamic){
                 if(!(hypot(dt*u[i],dt*v[i])<h))rejected[i]=10;
-                constrain(q,h,x0[i],y0[i],x[i],y[i]);
+                guarded[i]=constrain(q,h,x0[i],y0[i],x[i],y[i]);
                 if(z.channel && (x[i]<0||x[i]>z.width+h))rejected[i]=11;
             }
         }else{
@@ -127,7 +128,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         auto w=wall[j];
         double inlet=0;
         if(w.kind==1){
-            double s=w.y/z.height;inlet=6*z.inlet*s*(1-s);
+            double s=w.y/z.height;inlet=6*z.inlet*s*(1-s)+z.modeNext*sin(3.141592653589793*s);
         }
         Q[j]=w.kind==2?z.outlet:h*rho/dt*(w.nx*(u[n+j]-inlet)+w.ny*v[n+j]);
     });
@@ -155,6 +156,12 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
                (weak && (oldMask[i] || !ok || qualityRow.ratio<z.ratio))){
                 mask[i]=1;arcs[i]=weak;
             }
+        }
+        raw[i]=mask[i];
+        if(z.dynamic&&z.confirm&&mask[i]&&!z.channel){
+            unsigned pass=confirm_arc(st,i,arcs[i],z,dirs);
+            if(!pass && ok)mask[i]=0;
+            if(pass)arcs[i]=pass;
         }
         risk[i]=warn&&!mask[i];
         if(!ok||(z.dynamic&&risk[i])){
@@ -320,7 +327,8 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     out.normalFlux=flux.host();
     out.bias=bias.host();out.ratio=ratio.host();out.arcs=open.host();out.risk=danger.host();
     out.risks=std::accumulate(out.risk.begin(),out.risk.end(),0);
-    for(int v:fallback.host())if(v)++out.lowOrder;
+    out.order=fallback.host();out.guard=predictedClip.host();out.provisional=provisional.host();
+    for(int v:out.order)if(v)++out.lowOrder;
     out.row=row.host();out.row.resize(n);
     for(int i=0;i<n;++i) if(out.surface[i])out.row[i]=-1;
     out.ptr=ptr.host();

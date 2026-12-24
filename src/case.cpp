@@ -53,10 +53,10 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     const auto& time=j.at("time");
     const auto& ppe=j.at("ppe");
     fields(sp,{"support_over_dp","retry_support_over_dp","arc_bins","arc_run",
-               "arc_radii_over_dp","bias_warning","lap_ratio_warning"});
+               "arc_radii_over_dp","bias_warning","lap_ratio_warning","surface_mode","confirm_radius_over_dp","impact_limiter"});
     fields(time,{"cfl","viscous_factor","acceleration_factor","max_growth","max_retries"});
     fields(ppe,{"rtol","atol_scaled_rms","max_iterations","recompute_every"});
-    fields(j.at("shift"),{"mode","lambda","limit_over_dp"});
+    fields(j.at("shift"),{"mode","lambda","limit_over_dp","repulsion"});
     fields(j.at("output"),{"stats_every_steps","flush_every_steps","field_period_s"});
     std::set<std::string> geometry{"width_m","height_m","water_depth_m"};
     if(square) geometry={"side_m","omega_rad_s"};
@@ -64,6 +64,8 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     if(wave) geometry.insert({"amplitude_m","gauge_x_m"});
     if(tank) geometry.insert({"displacement_m","omega_ratio","gauge_x_m"});
     if(dam) geometry.insert({"column_width_m","gauge_x_m","probe_y_m","probe_diameter_m"});
+    if(channel && g.contains("decay_mode_m_s"))geometry.insert("decay_mode_m_s");
+    if(hydro && g.contains("velocity_perturbation_m_s"))geometry.insert("velocity_perturbation_m_s");
     fields(g,geometry);
     for(auto& k:geometry) require(g.contains(k),"missing geometry."+k);
     Case c;
@@ -91,6 +93,8 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     require(H<=height && L<=w,"fluid extends outside domain");
     double omega=square?number(g,"omega_rad_s"):0;
     double U=channel?number(g,"inlet_mean_m_s"):0;
+    double mode=channel&&g.contains("decay_mode_m_s")?number(g,"decay_mode_m_s"):0;
+    double kick=hydro&&g.contains("velocity_perturbation_m_s")?number(g,"velocity_perturbation_m_s"):0;
     double amp=wave?number(g,"amplitude_m"):0;
     require(!wave || amp<std::min(H,height-H),"invalid wave amplitude");
     if(dam) number(g,"probe_diameter_m");
@@ -113,8 +117,8 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
         double jac=wave?1+amp*std::cos(pi*x/w)/H:1;
         double y=square?iy*c.h-H/2:(iy+.5)*c.h*jac;
         bool endx=ix==0||ix==nx-1, endy=iy==0||iy==ny-1;
-        double u=square?omega*y:channel?6*U*(y/H)*(1-y/H):0;
-        double v=square?-omega*x:0;
+        double u=square?omega*y:channel?6*U*(y/H)*(1-y/H)+mode*std::sin(pi*y/H):0;
+        double v=square?-omega*x:(ix==nx/2&&iy==ny-1?kick:0);
         f.id.push_back(f.x.size());
         f.x.push_back(x); f.y.push_back(y); f.u.push_back(u); f.v.push_back(v);
         f.area.push_back(c.h*c.h*jac*(square&&endx?.5:1)*(square&&endy?.5:1));
@@ -158,6 +162,8 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
             time.at("max_retries")<=12,"bad retry count");
     z.retries=time.at("max_retries");
     z.nu=nu; z.width=w; z.height=height; z.depth=H; z.channel=channel; z.inlet=U;
+    z.mode0=z.modeNow=z.modeNext=mode;
+    z.rough=sp.value("impact_limiter",dam);
     z.slip=j.at("wall")=="slip"; z.openTank=!square&&!channel;
     if(channel) z.outlet=g.at("outlet_pa");
     if(tank) {
@@ -176,10 +182,17 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     auto radii=sp.at("arc_radii_over_dp").get<Vec>();
     require(radii.size()==2 && radii[0]>radii[1] && radii[1]>0 && 2*radii[0]<=c.support,"invalid ARC radii");
     z.strong=radii[0]; z.weak=radii[1];
+    auto method=sp.value("surface_mode",std::string("legacy"));
+    require(method=="legacy"||method=="verified","unknown surface mode");
+    z.confirm=method=="verified";
+    if(sp.contains("confirm_radius_over_dp"))z.confirmRadius=number(sp,"confirm_radius_over_dp");
     z.bias=number(sp,"bias_warning"); z.ratio=number(sp,"lap_ratio_warning");
     const auto& shift=j.at("shift");
-    require(shift.at("mode")=="off" || shift.at("mode")=="zoned","invalid shift mode");
-    z.shift=shift.at("mode")=="zoned";
+    require(shift.at("mode")=="off" || shift.at("mode")=="zoned" || shift.at("mode")=="regular","invalid shift mode");
+    z.regular=shift.at("mode")=="regular";
+    z.shift=shift.at("mode")!="off";
+    if(shift.contains("repulsion"))z.repulsion=number(shift,"repulsion");
+    require(z.repulsion<=.5,"invalid repulsion");
     z.lambda=number(shift,"lambda",false); z.cap=number(shift,"limit_over_dp");
     require(z.lambda>=0 && z.cap<=.2,"invalid shift controls");
     auto output=j.at("output");

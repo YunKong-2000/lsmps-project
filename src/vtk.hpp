@@ -50,6 +50,8 @@ void write_pressure(const fs::path& path,const std::vector<std::uint64_t>& ids,c
     point_file(path,r.xp,r.yp,"Scalars=\"p_pa\"",[&](auto array,auto&){
         array("UInt64","id",ids);array("Float64","p_pa",r.pressure);
         array("Int32","surface",r.surface);array("Int32","risk",r.risk);
+        array("Int32","stencil_mode",r.order);array("Int32","predictor_clipped",r.guard);
+        array("Int32","arc_candidate",r.provisional);
         array("UInt32","arc_mask",r.arcs);array("Float64","bias",r.bias);
         array("Float64","lap_ratio",r.ratio);array("Float64","div_before",r.div);
         array("Float64","div_corrected",r.divAfter);

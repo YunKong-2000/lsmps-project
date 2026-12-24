@@ -39,7 +39,7 @@ def check(name):
             cfg[key] = value
     dp, rho, nu = cfg['dp_m'], cfg['rho_kg_m3'], cfg['nu_m2_s']
     assert min(dp, rho, cfg['dt_max_s'], cfg['end_s']) > 0 and nu >= 0
-    assert cfg['shift']['mode'] in ('off', 'zoned')
+    assert cfg['shift']['mode'] in ('off', 'zoned', 'regular')
     assert cfg['wall'] in ('slip', 'no_slip', 'none')
     s = cfg['spatial']
     assert s['arc_bins'] == 32 and 0 < s['arc_run'] <= 32

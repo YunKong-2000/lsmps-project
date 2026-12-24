@@ -42,6 +42,13 @@ LS_HD inline unsigned exposure(Stencil st,int i,double radius,const Directions& 
     }
     return mask;
 }
+// A local gap in an anisotropic cloud can look like air. Require the
+// same open direction to survive a wider empty-disk test as well.
+LS_HD inline unsigned confirm_arc(Stencil st,int i,unsigned bits,Settings z,const Directions& d){
+    if(!z.confirm||!bits)return bits;
+    unsigned open=bits & exposure(st,i,z.confirmRadius,d);
+    return starts(open,2)?open:0;
+}
 inline void wet_samples(Stencil st,int* wet){
     // Distances to the fluid are evaluated locally, including at an advancing toe.
     each(st.q.total-st.q.fluid,LS_FOR(int s){
@@ -144,7 +151,7 @@ LS_HD inline bool velocity_fit(Stencil st,int i,double rad,const double* u,const
                 flux=true;value=0;
             }else if(w.kind==1){
                 double s=w.y/z.height;
-                value=(comp?0:6*z.inlet*s*(1-s))-center;
+                value=(comp?0:6*z.inlet*s*(1-s)+z.modeNow*sin(3.141592653589793*s))-center;
             }else{
                 flux=z.slip && (comp?w.ny:w.nx)==0;
                 value=flux?0:-center;
@@ -284,7 +291,8 @@ void redistribute(const Case& c,Result& r){
     each(n,LS_FOR(int i){
         unsigned bits=z.channel?0:exposure(st,i,z.strong,dir);
         if(!z.channel&&was[i]&&!starts(bits,z.run))bits=exposure(st,i,z.weak,dir);
-        fs[i]=starts(bits,z.run)!=0;
+        bits=confirm_arc(st,i,bits,z,dir);
+        fs[i]=starts(bits,z.confirm?2:z.run)!=0;
         double sx=0,sy=0;int gaps=0;
         for(int a=0;a<32;++a)if(bits&(1u<<a)){
             sx+=dir.x[a];sy+=dir.y[a];
@@ -318,6 +326,15 @@ void redistribute(const Case& c,Result& r){
             ax+=rx*t;ay+=ry*t;
         }
         ax*=z.lambda*2*h/n0;ay*=z.lambda*2*h/n0;
+        if(z.regular){
+            for(int k=st.off[i];k<st.off[i+1];++k){
+                int j=st.idx[k];if(j>=n)continue;
+                double rx=x-q.x[j],ry=y-q.y[j],dist=hypot(rx,ry);
+                if(dist>=.98*h||dist<1.e-10*h)continue;
+                double factor=z.repulsion*(.98*h-dist)/dist;
+                ax+=factor*rx;ay+=factor*ry;
+            }
+        }
         if(fs[i]){
             double dn=ax*ex[i]+ay*ey[i];
             ax-=dn*ex[i];ay-=dn*ey[i];

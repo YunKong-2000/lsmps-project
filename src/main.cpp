@@ -18,8 +18,8 @@ struct Args {
     double dp=0,dt=0,end=0,period=-1;
     double filter=-1;
     int steps=0;
-    bool dynamic=false;
-    std::string shift;
+    bool dynamic=false,mms=false;
+    std::string shift,surface;
 };
 Args parse(int argc,char** argv){
     Args args;
@@ -40,6 +40,7 @@ Args parse(int argc,char** argv){
         else if(flag=="--case-dir")args.dir=value();
         else if(flag=="--init-only")args.init=true;
         else if(flag=="--check")args.check=true;
+        else if(flag=="--accuracy")args.mms=true;
         else if(flag=="--self-test")args.tests=true;
         else if(flag=="--dump-ppe")args.dump=true;
         else if(flag=="--dp")args.dp=positive();
@@ -52,9 +53,14 @@ Args parse(int argc,char** argv){
         else if(flag=="--dynamic")args.dynamic=true;
         else if(flag=="--end")args.end=positive();
         else if(flag=="--field-period")args.period=positive();
+        else if(flag=="--surface"){
+            args.surface=value();
+            if(args.surface!="legacy" && args.surface!="verified")throw Error(2,"invalid surface mode");
+            args.dynamic=true;
+        }
         else if(flag=="--shift"){
             args.shift=value();
-            if(args.shift!="off" && args.shift!="zoned")throw Error(2,"invalid shift mode");
+            if(args.shift!="off" && args.shift!="zoned" && args.shift!="regular")throw Error(2,"invalid shift mode");
         }else if(flag=="--steps"){
             double count=positive();
             if(std::floor(count)!=count||count>1e9)throw Error(2,"invalid step count");
@@ -62,7 +68,7 @@ Args parse(int argc,char** argv){
         }else if(flag=="--output")args.out=value();
         else throw Error(2,"unknown option "+flag);
     }
-    if(args.name.empty()&&!args.tests)throw Error(2,"expected --case NAME [--init-only | --steps N | --end TIME] [--output DIR]");
+    if(args.name.empty()&&!args.tests&&!args.mms)throw Error(2,"expected --case NAME [--init-only | --steps N | --end TIME] [--output DIR]");
     args.dynamic=args.dynamic||args.steps>1||args.end>0||args.period>=0||!args.shift.empty();
     if(!args.init && !args.dynamic && !args.tests && args.name!="hydrostatic" && args.name!="rotating_square"){
         args.dynamic=true;args.steps=1;
@@ -119,6 +125,7 @@ void write_data(const fs::path& root,const Case& c,const Result& r,bool dump){
 namespace ls {
 int execute(const Args& args,fs::path& batch){
     auto dev=device();
+    if(args.mms){accuracy(args.dir);return 0;}
     if(args.tests){self_test();std::cout<<dev.name<<" self-test passed\n";return 0;}
     Case c=load_case(args.dir,args.name,args.dp,args.dt);
     auto& f=c.cloud;

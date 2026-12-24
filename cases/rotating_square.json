@@ -8,5 +8,6 @@
   "wall": "none",
   "dt_max_s": 0.001,
   "end_s": 3.0,
-  "shift": {"mode": "zoned"}
+  "spatial": {"surface_mode": "verified", "confirm_radius_over_dp": 1.25},
+  "shift": {"mode": "regular", "repulsion": 0.25}
 }

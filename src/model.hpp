@@ -33,7 +33,9 @@ struct Settings {
     double strong=.95,weak=.85,bias=2,ratio=.25,lambda=0,cap=0;
     double width=0,height=0,depth=0,omega=0,amplitude=0,inlet=0,outlet=0,period=0;
     int run=3,retries=4,flush=10,stride=1;
-    double filter=.1;
+    double filter=.1,confirmRadius=1.25,repulsion=.25;
+    bool confirm=false,regular=false;
+    double mode0=0,modeNow=0,modeNext=0;
     bool rough=false;
     bool dynamic=false,shift=false,slip=false,channel=false,openTank=false;
 };
@@ -68,7 +70,7 @@ struct Result {
     Report report;
     int expanded=0,risks=0,lowOrder=0,contacts=0;
     double shiftMax=0,shiftEnergy=0,impulse=0,minGap=0,shiftMomentum=0;
-    Ind surface,risk;
+    Ind surface,risk,order,guard,provisional;
     Vec bias,ratio,normalFlux;
     std::vector<unsigned> arcs;
 };
@@ -82,5 +84,6 @@ Device device();
 std::unique_ptr<LinearSolver> make_native();
 Result project(const Case&,bool dump,LinearSolver* alternate=nullptr);
 void self_test();
+void accuracy(const std::string& directory);
 void redistribute(const Case&,Result&);
 }

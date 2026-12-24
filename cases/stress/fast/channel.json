@@ -1,0 +1,33 @@
+{
+  "case": "channel",
+  "dp_m": 0.001,
+  "rho_kg_m3": 1000.0,
+  "nu_m2_s": 1e-05,
+  "gravity_m_s2": [
+    0.0,
+    0.0
+  ],
+  "geometry": {
+    "width_m": 0.2,
+    "height_m": 0.02,
+    "inlet_mean_m_s": 0.04,
+    "outlet_pa": 0.0,
+    "section_x_m": [
+      0.05,
+      0.1,
+      0.15
+    ]
+  },
+  "wall": "no_slip",
+  "dt_max_s": 0.006,
+  "end_s": 5.5,
+  "spatial": {
+    "surface_mode": "verified"
+  },
+  "shift": {
+    "mode": "off"
+  },
+  "output": {
+    "field_period_s": 0.1
+  }
+}

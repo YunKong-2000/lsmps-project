@@ -39,8 +39,15 @@ static void commit_step(Case& c,Result& r,Ports& ports){
     }
     for(int k=0;k<slots;++k){
         double s=(k+.5)/slots;
-        double vel=6*z.inlet*s*(1-s);
-        double mean=vel-.5*z.inlet/(double(slots)*slots);
+        constexpr double pi=3.141592653589793;
+        double base=6*z.inlet*s*(1-s);
+        double vel=base+z.modeNext*std::sin(pi*s);
+        double mean=base-.5*z.inlet/(double(slots)*slots);
+        if(z.mode0>0){
+            double rate=z.nu*pi*pi/(z.height*z.height);
+            double average=z.modeNow*(-std::expm1(-rate*c.dt))/(rate*c.dt);
+            mean+=average*slots/pi*(std::cos(pi*k/slots)-std::cos(pi*(k+1)/slots));
+        }
         double a=mean*c.h*c.dt;
         target+=a;balances[k]+=a;
         if(balances[k]<c.h*c.h)continue;
@@ -68,6 +75,8 @@ static void measure(const Case& c,Result& r){
         if(!std::isfinite(r.x[i]+r.y[i]+r.u[i]+r.v[i]))throw Error(6,"nonfinite candidate");
         if(std::hypot(r.u[i],r.v[i])*c.dt>.55*c.h)throw Error(6,"excessive corrected displacement at id "+std::to_string(c.cloud.id[i]));
         auto& z=c.cfg;
+        if(z.openTank && (r.x[i]<0||r.x[i]>z.width) && r.y[i]>z.height)
+            throw Error(8,"overtopping: external liquid outside open tank is not modeled");
         if(z.channel || z.openTank){
             r.minGap=std::min(r.minGap,std::min(r.y[i],z.channel?z.height-r.y[i]:
                             r.y[i]<=z.height?std::min(r.x[i],z.width-r.x[i]):z.height));
@@ -119,21 +128,30 @@ static void probes(std::ostream& out,const Case& c,const Result& r,double time){
 
 static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     auto& z=c.cfg;auto& f=c.cloud;
-    z.dynamic=true;z.rough=c.name=="dam_break";
+    z.dynamic=true;
     z.filter=args.filter>=0?args.filter:(z.rough?.25:z.channel?0:.08);
-    if(!args.shift.empty())z.shift=args.shift=="zoned";
+    if(!args.surface.empty())z.confirm=args.surface=="verified";
+    if(!args.shift.empty()){
+        z.shift=args.shift!="off"; z.regular=args.shift=="regular";
+    }
+    if(z.confirm && !(z.confirmRadius>z.strong && 2*z.confirmRadius<=c.expanded))
+        throw Error(2,"confirmation probe outside neighbor support");
     if(args.end>0)z.end=args.end;
     if(args.period>=0)z.period=args.period;
     if(args.dump)throw Error(2,"--dump-ppe is for a fixed single projection");
     if(!path.empty()){
         auto active=J::parse(c.json);
         active["end_s"]=z.end;
-        active["shift"]["mode"]=z.shift?"zoned":"off";
+        active["shift"]["mode"]=z.regular?"regular":z.shift?"zoned":"off";
+        active["shift"]["repulsion"]=z.repulsion;
+        active["spatial"]["surface_mode"]=z.confirm?"verified":"legacy";
+        active["spatial"]["confirm_radius_over_dp"]=z.confirmRadius;
         active["output"]["field_period_s"]=z.period;
         save(path/"config.json",[&](auto& o){o<<active.dump(2)<<"\n";});
     }
     int limit=args.steps>0?args.steps:1000000000;
     double time=0,initialAx=c.gx,dtPrev=c.dt,acc=std::hypot(c.gx,c.gy),nextField=z.period;
+    long long rescue=0,ballistic=0,linear=0,limited=0,discarded=0;
     int accepted=0,retries=0,contacts=0,changed=0,totalIterations=0,peakRisk=0;
     double peakSpeed=0,minGap=1.e300,maxShift=0,maxPressureError=0,peakImpulse=0;
     double peakVelError=0,peakDropError=0,totalImpulse=0,minPressure=1e300;
@@ -148,7 +166,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(!path.empty()){
         for(auto* o:{&stats,&probe,&attempts}){o->exceptions(std::ios::badbit|std::ios::failbit);*o<<std::setprecision(17);}
         stats.open(path/"steps.csv");probe.open(path/"probes.csv");attempts.open(path/"attempts.csv");
-        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error\n";
+        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected\n";
         probe<<"t,quantity,position,value,wet\n";
         attempts<<"step,t,dt,attempt,status,reason\n";
         fs::create_directories(path/"fields");
@@ -177,6 +195,12 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         size_t n=f.x.size();
         for(int retry=0;;++retry){
             c.dt=dt;
+            if(z.mode0>0){
+                constexpr double pi=3.141592653589793;
+                double rate=z.nu*pi*pi/(z.height*z.height);
+                z.modeNow=z.mode0*std::exp(-rate*time);
+                z.modeNext=z.mode0*std::exp(-rate*(time+dt));
+            }
             try{
                 if(!(dt>1.e-5*std::min(z.dtMax,z.end) && time+dt>time))throw Error(6,"time step collapsed");
                 r=project(c,false,solver.get());
@@ -192,7 +216,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                     if(dr<nearest){nearest=dr;centerP=r.pressure[i];}
                     angular+=c.rho*f.area[i]*(r.x[i]*r.v[i]-r.y[i]*r.u[i]);
                     if(z.channel){
-                        double a=r.y[i]/z.height,ue=6*z.inlet*a*(1-a);
+                        double a=r.y[i]/z.height,ue=6*z.inlet*a*(1-a)+z.modeNext*std::sin(3.141592653589793*a);
                         sse+=(r.u[i]-ue)*(r.u[i]-ue)+r.v[i]*r.v[i];ref+=ue*ue;
                         double frac=1-r.xp[i]/z.width;
                         xx+=frac*frac;xp+=frac*(r.pressure[i]-z.outlet);
@@ -263,6 +287,12 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                 });
             }
         }
+        int guarded=0,first=0,free=0,graph=0,removedTags=0;
+        for(size_t i=0;i<n;++i){
+            guarded+=r.guard[i];first+=r.order[i]==1;free+=r.order[i]==2;graph+=r.order[i]==3;
+            removedTags+=r.provisional[i]&&!r.surface[i];
+        }
+        limited+=guarded;linear+=first;ballistic+=free;rescue+=graph;discarded+=removedTags;
         if(!z.channel)commit_step(c,r,ports);
         auto m=std::max<size_t>(1,n-surface);
         peakSpeed=std::max(peakSpeed,umax);minGap=std::min(minGap,r.minGap);
@@ -277,7 +307,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                      <<r.report.tolerance<<','<<std::sqrt(div0/m)<<','<<std::sqrt(div1/m)<<','<<pmin<<','<<pmax<<','
                      <<umax<<','<<energy<<','<<front<<','<<r.minGap<<','<<r.contacts<<','<<r.impulse<<','
                      <<r.shiftMax<<','<<r.shiftEnergy<<','<<r.shiftMomentum<<','<<ports.in<<','<<ports.out<<','
-                     <<ports.target<<','<<ports.target-ports.in*c.h*c.h<<','<<1000*seconds<<','<<centerP<<','<<angular<<','<<velError<<','<<dropError<<','<<slotErr<<'\n';
+                     <<ports.target<<','<<ports.target-ports.in*c.h*c.h<<','<<1000*seconds<<','<<centerP<<','<<angular<<','<<velError<<','<<dropError<<','<<slotErr<<','<<guarded<<','<<first<<','<<free<<','<<graph<<','<<removedTags<<'\n';
             }
             if(accepted%z.flush==0||last){stats.flush();probe.flush();}
             if(scheduled){
@@ -301,13 +331,19 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     summary.update({{"filter",z.filter},{"dt_last_s",c.dt},{"min_pressure_pa",minPressure},
                     {"total_contact_impulse",totalImpulse},{"step_limit",args.steps}});
     if(z.channel){
+        // The decay test has independent, mesh-dependent transient pressure error.
+        // Apply the 2% steady regression only when the imposed mode is absent.
         summary.update({{"peak_profile_relative_l2",peakVelError},{"peak_drop_relative_error",peakDropError},
                         {"slot_area_error",maxDischargeError}});
         if(maxDischargeError>1e-10*std::max(ports.target,c.h*c.h))throw Error(6,"slot flux imbalance");
-        if(args.check&&(peakVelError>.01||peakDropError>.02))throw Error(6,"channel regression");
+        if(args.check&&(peakVelError>.01||(z.mode0==0&&peakDropError>.02)))throw Error(6,"channel regression");
     }
     if(args.check&&c.name=="rotating_square"&&minPressure>=0)throw Error(6,"missing negative pressure");
     if(args.check&&c.name=="hydrostatic"&&changed)throw Error(6,"unexpected hydro surface changes");
+    summary.update({{"predictor_clipped",limited},{"linear_gradient",linear},{"ballistic",ballistic},
+                    {"graph_rows",rescue},{"arc_rejected",discarded},
+                    {"surface_mode",z.confirm?"verified":"legacy"},{"impact_limiter",z.rough},
+                    {"shift_mode",z.regular?"regular":z.shift?"zoned":"off"}});
     if(c.name=="hydrostatic")summary["max_discrete_pressure_error"]=maxPressureError;
     if(f.x.size()+ports.out!=initialN+ports.in)throw Error(6,"particle balance failure");
     if(args.check && c.name=="hydrostatic" && (peakSpeed>1e-5||maxPressureError>1.e-4))
