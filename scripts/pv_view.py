@@ -31,7 +31,8 @@ def read(root, name, scalar):
 
 
 def scene(root, name, scalar, src, times, walls, target):
-    summary=json.loads((root/'summary.json').read_text())
+    partial=(root/'failure.json').is_file()
+    summary={} if partial else json.loads((root/'summary.json').read_text())
     cfg=json.loads((root/'config.json').read_text())
     with (root/'steps.csv').open() as stream:
         rows=list(csv.DictReader(stream))
@@ -59,7 +60,8 @@ def scene(root, name, scalar, src, times, walls, target):
     pv.ColorBy(disp,('POINTS',scalar))
     lut=pv.GetColorTransferFunction(scalar)
     if scalar=='speed':
-        lo,hi=0.,max(summary['max_speed'],1.e-9)
+        peak=max(float(r['u_max']) for r in rows) if partial else summary['max_speed']
+        lo,hi=0.,max(peak,1.e-9)
     else:
         lo=min(0.,min(float(r['p_min']) for r in rows))
         hi=max(0.,max(float(r['p_max']) for r in rows))
@@ -90,7 +92,7 @@ def scene(root, name, scalar, src, times, walls, target):
         bar.Title='Classification'
         disp.RenderPointsAsSpheres=0
     stamp=pv.AnnotateTimeFilter(Input=src)
-    stamp.Format='t = {time:.3f} s'
+    stamp.Format=('Partial run   ' if partial else '')+'t = {time:.3f} s'
     label=pv.Show(stamp,view)
     label.WindowLocation='Upper Left Corner'
     label.Color=[.09,.14,.2]
@@ -102,6 +104,9 @@ def scene(root, name, scalar, src, times, walls, target):
     elif 'width_m' in geometry:
         width=geometry['width_m']
         height=geometry['height_m']
+        if partial and cfg['case']=='dam_break':
+            # Preserve the overtopping plume above the open tank.
+            height=max(height,src.GetDataInformation().GetBounds()[3])
         cx=width/2;cy=height/2
     else:
         width=height=4.3*geometry['side_m']
