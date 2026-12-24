@@ -42,6 +42,21 @@ exe=build/mac/lsmps_reference
 7. [时间循环](src/evolve.hpp) 在接受前只更新候选。发生可恢复的几何、线性或运动异常时减半步长，默认最多四次重试。能量或速度异常保护和最小步长防止算例停在单个时刻反复缩步。拒步不提交粒子增删、压力初值、标签或开口余量。
 8. 通道只支持直的完全湿润入口和单向出口。入口按槽积分抛物线通量并保留余量，实际越过出口后按稳定 ID 删除。距出口一粒距内用上游点向出口定压做线性延拓。压降指标来自相对出口的线性斜率，速度与 Poiseuille 解析剖面对比。该算例从充分发展状态启动，不能检验突然开阀、回流或自由面交叉开口。
 
+## ParaView 动画
+
+动态算例在 `dynamic/` 里自动生成两个相对路径的 PVD 索引。用 **File → Open** 选择一个索引，点 **Apply**，表示方式选 **Points**，再点播放。必要时调大 Point Size 并打开 Render Points As Spheres。壁面可同时打开 `walls.vtp`。有进出口的算例中，kind 的 0、1、2 分别表示固壁、入口、出口。
+
+- `particles.pvd` 显示已接受步的位置、速度矢量 velocity、速度大小 speed（m/s）、分量 u、v、稳定 id、面积权重 area 和最近的 surface 标签。含初态 0 秒。
+- `pressure.pvd` 显示预测位置上的表压 p_pa（Pa）、surface、risk、arc_mask、bias、lap_ratio、div_before 和 div_corrected。不伪造 t=0 的压力。开口增删时按稳定 id 对齐，不可直接按行拼接两个文件。
+- 指定正的 `--field-period` 时，保存每次跨过输出时刻后的接受步，PVD 记录实际时间。另含末步，压力还含首次投影。若有效周期为 0，只有首尾粒子帧与末步压力。移动文件时请保留索引和它引用的所有数据目录。
+- 在 Mac 上运行下例生成预设和 PNG。每个预设使用单独的 pvpython 进程，避免显示状态串扰。用 **File → Load State** 读取相应 PVSM。预设引用本地绝对路径，搬动文件后可以重新生成。仅查看 PVD 不需要运行 Python。
+
+```bash
+pv=/Applications/ParaView-6.0.0.app/Contents/bin/pvpython
+"$pv" scripts/pv_view.py results/dam/dynamic --scene particles --time 0.615
+"$pv" scripts/pv_view.py results/dam/dynamic --scene pressure --time 0.45
+```
+
 ## 输出与判读
 
 输出根目录为 `--output`、远端 `LSMPS_OUTPUT_DIR` 或本地自动批次，以下文件位于其 `dynamic/` 子目录。

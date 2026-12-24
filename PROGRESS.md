@@ -2,6 +2,12 @@
 
 更新于 2026-12-24。当前多步代码版本 `19aafd5`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
 
+## ParaView 输出
+
+- `1e3fcfe` 增加带实际时间的 PVD 索引、速度矢量、速度大小、独立压力 VTP 与固壁、进出口线段。保留旧 CSV 和单步验收。Mac 17/17 项通过。已在服务器构建，当时两张卡均有占用，没有重跑 GPU 时序。
+- 已将原 A100 批次 `19aafd5` 的溃坝首帧和 60 份保存结果按真实时间编成 original.pvd，其余五组旧批次只有首尾。另在 Mac 参考目标按既有粒距、时间步长上限和终点补跑六例。回归末态与原 Mac 结果逐项一致，12 个 PVSM 均已在 ParaView 6.0 重新载入。完整数据和预设保留在本机 `results/paraview/1e3fcfe/`，未提交到 GitHub。
+- [时序输出测试](verification/step_contract.py) 检查时间戳、出口增删前后 ID 和压力坐标、末帧去重及输出频率独立性。
+
 ## M3–M6 进展
 
 | 阶段 | 已实现 | 仍需验证或开发 |

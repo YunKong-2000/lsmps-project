@@ -4,6 +4,10 @@
 
 本版提供单张 NVIDIA GPU 上的 FP64 压力投影。支持六个多步工况，保留静水和旋转方块的已知标签单步回归路径。预条件 BiCGSTAB 调用 cuSPARSE 和 cuBLAS。AMGX 预留接口，尚未链接。首版不依赖服务器联网安装第三方头文件。
 
+### 用 ParaView 播放
+
+为多步算例指定正的 `--field-period`（秒），例如 `--case dam_break --dp .0125 --dt-max .001 --end 1.5 --field-period .015`。用 ParaView 打开输出目录中的 `dynamic/particles.pvd` 或 `dynamic/pressure.pvd`，点击 Apply。前者按速度显示，后者在实际投影位置显示压力。可叠加 `walls.vtp`。详见[时序与预设说明](TRANSIENT.md#paraview-动画)。
+
 ### 在 Mac 上复算
 
 ```bash
