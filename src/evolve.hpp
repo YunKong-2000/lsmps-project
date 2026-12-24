@@ -142,6 +142,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     auto initialBalance=z.channel?.5*std::lround(z.height/c.h)*c.h*c.h:0.;
     Ports ports;ports.next=initialN;
     if(z.channel)ports.balance.assign(size_t(std::lround(z.height/c.h)),.5*c.h*c.h);
+    Collection particles{path/"particles.pvd",{}},pressures{path/"pressure.pvd",{}};
     std::ofstream stats,probe,attempts;
     auto start=std::chrono::steady_clock::now();
     if(!path.empty()){
@@ -151,6 +152,8 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         probe<<"t,quantity,position,value,wet\n";
         attempts<<"step,t,dt,attempt,status,reason\n";
         fs::create_directories(path/"fields");
+        fs::create_directories(path/"pressure");
+        particles.append(0,"initial.vtp");
     }
     auto solver=make_native();
     while(accepted<limit && time<z.end){
@@ -240,7 +243,16 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         double slotErr=std::abs(ports.target-ports.in*c.h*c.h+initialBalance-
                          std::accumulate(ports.balance.begin(),ports.balance.end(),0.));
         maxDischargeError=std::max(maxDischargeError,slotErr);
+        bool last=time>=z.end||accepted==limit;
+        bool scheduled=z.period>0 && time+1.e-13*z.period>=nextField;
+        std::ostringstream file;
+        file<<"step_"<<std::setw(8)<<std::setfill('0')<<accepted<<".vtp";
         if(!path.empty()){
+            if(scheduled||last||(z.period>0 && accepted==1)){
+                auto relative="pressure/"+file.str();
+                write_pressure(path/relative,z.channel?ids:f.id,r);
+                pressures.append(time,relative);
+            }
             probes(probe,c,r,time);
             if(time>=z.end||accepted==limit){
                 save(path/"pressure.csv",[&](auto& o){
@@ -257,7 +269,6 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         maxShift=std::max(maxShift,r.shiftMax);peakRisk=std::max(peakRisk,r.risks);
         peakImpulse=std::max(peakImpulse,r.impulse);contacts+=r.contacts;
         changed+=flips;totalIterations+=r.report.iterations;
-        bool last=time>=z.end||accepted==limit;
         if(!path.empty()){
             double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-tic).count();
             if(accepted%z.stride==0||last){
@@ -269,13 +280,18 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                      <<ports.target<<','<<ports.target-ports.in*c.h*c.h<<','<<1000*seconds<<','<<centerP<<','<<angular<<','<<velError<<','<<dropError<<','<<slotErr<<'\n';
             }
             if(accepted%z.flush==0||last){stats.flush();probe.flush();}
-            if(z.period>0 && time+1.e-13*z.period>=nextField){
-                std::ostringstream file;file<<"step_"<<std::setw(8)<<std::setfill('0')<<accepted<<".vtp";
-                field(path/"fields"/file.str(),c);nextField=z.period*(1+std::floor((time+1.e-13*z.period)/z.period));
+            if(scheduled){
+                auto relative="fields/"+file.str();
+                field(path/relative,c);
+                particles.append(time,relative);
+                nextField=z.period*(1+std::floor((time+1.e-13*z.period)/z.period));
+            }
+            if(last){
+                field(path/"final.vtp",c);
+                if(!scheduled)particles.append(time,"final.vtp");
             }
         }
     }
-    if(!path.empty())field(path/"final.vtp",c);
     summary.update({{"stage","dynamic"},{"accepted",accepted},{"time_s",time},{"rejected",retries},
         {"particles_final",f.x.size()},{"injected",ports.in},{"removed",ports.out},
         {"max_speed",peakSpeed},{"max_shift_m",maxShift},{"shift_applied",z.shift},

@@ -87,31 +87,10 @@ template<class Writer> void save(const fs::path& path,Writer writer){
     file.close();
     fs::rename(temp,path);
 }
-void write_vtp(const fs::path& path,const Case& c,const Result* r){
-    const auto& f=c.cloud;
-    save(path,[&](auto& o){
-        auto n=f.x.size();
-        o<<"<?xml version=\"1.0\"?>\n<VTKFile type=\"PolyData\" version=\"0.1\" byte_order=\"LittleEndian\"><PolyData>\n"
-         <<"<Piece NumberOfPoints=\""<<n<<"\" NumberOfVerts=\""<<n<<"\" NumberOfLines=\"0\" NumberOfStrips=\"0\" NumberOfPolys=\"0\">\n<PointData>\n";
-        auto array=[&](const char* type,const char* name,auto& values){
-            o<<"<DataArray type=\""<<type<<"\" Name=\""<<name<<"\" format=\"ascii\">\n";
-            for(auto v:values)o<<v<<" ";
-            o<<"\n</DataArray>\n";
-        };
-        array("UInt64","id",f.id);array("Int32","surface",f.surface);
-        array("Float64","area",f.area);
-        array("Float64","u",r?r->u:f.u);array("Float64","v",r?r->v:f.v);
-        o<<"</PointData><Points><DataArray type=\"Float64\" NumberOfComponents=\"3\" format=\"ascii\">\n";
-        for(size_t i=0;i<n;++i)o<<(r?r->x[i]:f.x[i])<<" "<<(r?r->y[i]:f.y[i])<<" 0\n";
-        o<<"</DataArray></Points><Verts>\n";
-        std::vector<std::uint64_t> offsets(n);
-        for(size_t i=0;i<n;++i)offsets[i]=i;
-        array("UInt64","connectivity",offsets);
-        for(auto& i:offsets)++i;
-        array("UInt64","offsets",offsets);
-        o<<"</Verts></Piece></PolyData></VTKFile>\n";
-    });
 }
+
+#include "vtk.hpp"
+namespace ls {
 void write_data(const fs::path& root,const Case& c,const Result& r,bool dump){
     const auto& f=c.cloud;
     save(root/"projection.csv",[&](auto& o){
@@ -161,6 +140,7 @@ int execute(const Args& args,fs::path& batch){
             for(auto& w:f.walls)o<<k++<<','<<w.face<<','<<w.x<<','<<w.y<<','<<w.nx<<','<<w.ny<<','<<w.length<<','<<w.kind<<"\n";
         });
         write_vtp(batch/"initial.vtp",c,nullptr);
+        write_walls(batch/"walls.vtp",c.cloud);
     }
     double area=0;
     for(size_t i=0;i<f.x.size();++i){
@@ -189,6 +169,7 @@ int execute(const Args& args,fs::path& batch){
             {"tolerance",rep.tolerance},{"expanded_rows",r.expanded}});
         if(!args.check){
             write_data(batch,c,r,args.dump);
+            write_pressure(batch/"pressure.vtp",f.id,r);
             write_vtp(batch/"step_000001.vtp",c,&r);
         }
         if(c.name=="hydrostatic"){
