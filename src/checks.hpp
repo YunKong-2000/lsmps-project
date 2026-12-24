@@ -34,6 +34,43 @@ inline void test_cloud(bool perturb,bool barrier,bool tank=false){
         if(actual!=expected) throw Error(4,"neighbor set mismatch");
     }
     Stencil st{pts,samples.p,edges.offset.p,edges.index.p,1,3.1,3.8};
+    if(tank){
+        // Includes both fluid->wall and wall->fluid contributions.
+        I wet(Ind(walls.size(),1)), retry(Ind(fluid,0));
+        Ind labels(fluid);
+        for(int i=0;i<fluid;++i)labels[i]=y[i]>8||x[i]>8;
+        I free(labels);
+        st.wet=wet.p;
+        Vec u(n),v(n),p(n);
+        for(int i=0;i<n;++i){
+            u[i]=std::sin(i*.21);v[i]=std::cos(i*.19);p[i]=std::sin(i*1.1);
+        }
+        for(bool surfaceRows:{true,false}){
+            ConstraintData mat(st,int(col.size()),free.p,retry.p,.25,surfaceRows);
+            auto C=mat.view(st);
+            D U(u),V(v),P(p),W(n),tx(n),ty(n);
+            C.apply(U.p,V.p,W.p);C.adjoint(P.p,tx.p,ty.p);
+            auto w=W.host(),xx=tx.host(),yy=ty.host();
+            double lhs=0,rhs=0;
+            for(int i=0;i<n;++i)lhs+=p[i]*w[i];
+            for(int i=0;i<fluid;++i)rhs+=xx[i]*u[i]+yy[i]*v[i];
+            if(!(std::abs(lhs-rhs)<1e-11))throw Error(6,"C and transpose fail inner product check");
+            SolverContext context;
+            ProjectionReport report;
+            correct_defect(C,U.p,V.p,1000,context,report);
+            if(!(report.after<1.e-4*report.before&&report.energy<0))
+                throw Error(6,"constraint test residual ratio "+std::to_string(report.after/report.before));
+            // Affine incompressible stagnation flow has zero normal velocity on x=0 and y=0.
+            Vec vx=x,vy=y;
+            for(double& value:vy)value=-value;
+            D Xv(vx),Yv(vy);
+            ProjectionReport affine;
+            correct_defect(C,Xv.p,Yv.p,32,context,affine);
+            if(!(affine.before<1.e-11&&affine.maxChange<1.e-11))
+                throw Error(6,"divergence-free affine field changed");
+        }
+    }
+    st.wet=nullptr;
     D gx(col.size()),gy(col.size()),lap(col.size());
     auto a=gx.p,b=gy.p,l=lap.p;
     I flag(fluid);

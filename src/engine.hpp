@@ -1,6 +1,6 @@
 #pragma once
 #include "impact.hpp"
-#include "bicgstab.hpp"
+#include "compatible.hpp"
 #include <iomanip>
 
 namespace ls {
@@ -73,6 +73,18 @@ inline void traces(Stencil st,double *u,double *v,bool channel=false,bool limit=
         }
         u[i]=a;v[i]=b;
     });
+}
+inline Vec measure_divergence(Stencil st,double* U,double* V,const int* low,const int* again,
+                              I& flags,D& divFinal,Settings z){
+    double* df=divFinal.p;
+    int* fail=flags.p;
+    traces(st,U,V,z.channel,z.rough);
+    each(st.q.fluid,LS_FOR(int i){
+        if(low[i]&&low[i]!=3)df[i]=0;
+        else if(!st.divergence(i,again[i]?st.expanded:st.base,U,V,df[i]))fail[i]=4;
+    });
+    check_status(flags,"pressure correction divergence");
+    return divFinal.host();
 }
 Result project(const Case& c,bool dump,LinearSolver* alternate){
     auto z=c.cfg;
@@ -210,9 +222,6 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         valid[i]=1-mask[i];
     });
     check_status(flags,"local fit");
-    D bulk(n);
-    bulk_source(st,mask,bulk.p,z.volumeGain,std::sqrt(P/rho));
-    auto correction=bulk.p;
     int m=offsets(active,row);
     if(m==n&&!z.channel)throw Error(4,"unanchored pressure domain");
     I counts(m),ptr(m+1);
@@ -254,7 +263,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     each(n,LS_FOR(int i){
         if(mask[i])return;
         int r=rows[i],k0=rp[r],pos=k0+1;
-        double diagonal=0,source=-h*h*rho/dt*(d[i]-correction[i]);
+        double diagonal=0,source=-h*h*rho/dt*d[i];
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
             if(j>=n){
@@ -271,10 +280,6 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
             diagonal=1;
         }
         if(pos!=rp[r+1] || !(diagonal>0)){fail[i]=3;return;}
-        // One step of diagonal penalization towards the previous known
-        // atmospheric pressure. Apply only on surface -> interior transitions.
-        // This changes the equation, not just the linear solver initial guess.
-        if(z.reentry>0 && oldMask[i])diagonal*=1+z.reentry;
         col[k0]=r;a[k0]=diagonal;
         b[r]=source/P;p[r]=guess?guess[i]/P:0;
         for(int k=k0+1;k<pos;++k){
@@ -304,6 +309,25 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         bool drift=z.dynamic&&z.openTank&&z.slip&&z.nu==0&&!z.rough;
         X[i]=x0[i]+dt*(drift?u0[i]:U[i]);Y[i]=y0[i]+dt*(drift?v0[i]:V[i]);
     });
+    out.deltaX.assign(n,0);out.deltaY.assign(n,0);
+    // Keep the production divergence (including nonlinear wall limiting)
+    // separate from the linear constraints used by the Krylov iteration.
+    if(z.dynamic)out.divPressure=measure_divergence(st,U,V,low,again,flags,divFinal,z);
+    if(z.projectionIters){
+        auto oldU=un.host(),oldV=vn.host();
+        ConstraintData cc(st,int(adj.index.n),mask,again,z.wallWeight,z.surfaceRows);
+        out.repair.skipped=cc.skipped;
+        auto* shared=dynamic_cast<Native*>(&solver);
+        correct_defect(cc.view(st),U,V,z.projectionIters,shared?shared->context:native.context,out.repair);
+        out.repair.energy*=rho*h*h;
+        each(n,LS_FOR(int i){
+            bool drift=z.openTank&&z.slip&&z.nu==0&&!z.rough;
+            X[i]=x0[i]+dt*(drift?u0[i]:U[i]);Y[i]=y0[i]+dt*(drift?v0[i]:V[i]);
+        });
+        out.divRepair=measure_divergence(st,U,V,low,again,flags,divFinal,z);
+        auto newU=un.host(),newV=vn.host();
+        for(int i=0;i<n;++i){out.deltaX[i]=newU[i]-oldU[i];out.deltaY[i]=newV[i]-oldV[i];}
+    }
     D deltaV(n);
     auto clip=deltaV.p;
     each(n,LS_FOR(int i){
@@ -331,7 +355,9 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     for(int i=0;i<n;++i)if(contact[i]>0){
         out.contacts++;out.impulse+=c.rho*f.area[i]*contact[i];
     }
-    out.pairDE=pairDE;out.bulk=bulk.host();
+    out.pairDE=pairDE;
+    if(!z.dynamic)out.divPressure=out.divAfter;
+    if(!z.projectionIters)out.divRepair=out.divPressure;
     out.surface=surface.host();
     out.normalFlux=flux.host();
     out.bias=bias.host();out.ratio=ratio.host();out.arcs=open.host();out.risk=danger.host();

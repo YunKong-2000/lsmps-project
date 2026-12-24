@@ -42,27 +42,4 @@ inline double dissipate(Stencil st,double* u,double* v,double strength,double dt
     auto d=change.host();
     return rho*st.h*st.h*std::accumulate(d.begin(),d.end(),0.);
 }
-
-// Gradual number-density feedback in well-supported bulk liquid only.
-// Use a separate field to avoid confusing it with the actual measured divergence.
-inline void bulk_source(Stencil st,const int* mask,double* source,double strength,double ref){
-    const auto q=st.q;
-    double n0=0;
-    const double radius=2.1;
-    for(int x=-2;x<=2;++x)for(int y=-2;y<=2;++y)
-        if(x||y)n0+=norm_weight(std::hypot(x,y),radius);
-    each(q.fluid,LS_FOR(int i){
-        source[i]=0;
-        if(strength==0||mask[i])return;
-        double density=0;
-        for(int k=st.off[i];k<st.off[i+1];++k){
-            int j=st.idx[k];
-            double dist=hypot(q.x[j]-q.x[i],q.y[j]-q.y[i])/st.h;
-            if(j>=q.fluid){if(dist<radius-.5)return;continue;}
-            if(mask[j]&&dist<radius-.45)return;
-            density+=norm_weight(dist,radius);
-        }
-        source[i]=strength*ref/st.h*(density/n0-1);
-    });
-}
 }

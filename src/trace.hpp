@@ -32,7 +32,7 @@ struct ParticleTrace {
         }
         samples.open(path/"trace.csv");
         edges.open(path/"edges.csv");
-        samples<<"step,retry,t0,t_trial,dt,id,events,x,y,u0,v0,u_star,v_star,u_project,v_project,u_final,v_final,surface,prior_surface,candidate,arc_bits,risk,mode,predictor_guard,wall_dv,neighbors,wall_flux_rows,dmin_h,bias,lap_ratio,div_star,div_corrected,p_pa,p_old_pa,diag,reentry_diag,source_div_pa,source_flux_pa,source_bulk_pa,neighbor_pa,row_residual_pa,accel_x,accel_y,iterations,true_residual,tolerance\n";
+        samples<<"step,retry,t0,t_trial,dt,id,events,x,y,u0,v0,u_star,v_star,u_project,v_project,u_final,v_final,surface,prior_surface,candidate,arc_bits,risk,mode,predictor_guard,wall_dv,neighbors,wall_flux_rows,dmin_h,bias,lap_ratio,div_star,div_corrected,p_pa,p_old_pa,diag,reentry_diag,source_div_pa,source_flux_pa,source_bulk_pa,neighbor_pa,row_residual_pa,accel_x,accel_y,iterations,true_residual,tolerance,repair_du,repair_dv,div_pressure,div_repair\n";
         edges<<"step,retry,id,kind,neighbor,x,y,dist_h,surface,mode,pressure_or_hq_pa,lap_weight,gx_weight,gy_weight,lap_contribution_pa,accel_x,accel_y\n";
     }
     void record(int step,int retry,double time,const Case& c,const Result& r){
@@ -74,11 +74,8 @@ struct ParticleTrace {
                 }
             }
             double source=-c.h*c.h*c.rho/c.dt*r.div[i];
-            double bulk=c.h*c.h*c.rho/c.dt*r.bulk[i];
-            double penalty=f.surface[i]&&!r.surface[i]?diagonal*c.cfg.reentry:0.;
-            diagonal+=penalty;
-            double residual=diagonal*r.pressure[i]-source-flux-bulk-sum;
-            if(r.surface[i])diagonal=source=flux=bulk=sum=residual=0;
+            double residual=diagonal*r.pressure[i]-source-flux-sum;
+            if(r.surface[i])diagonal=source=flux=sum=residual=0;
             samples<<step<<','<<retry<<','<<time<<','<<time+c.dt<<','<<c.dt<<','<<f.id[i]<<','<<bits
                    <<','<<r.xp[i]<<','<<r.yp[i]<<','<<f.u[i]<<','<<f.v[i]<<','<<r.up[i]<<','<<r.vp[i]
                    <<','<<r.projectU[i]<<','<<r.projectV[i]<<','<<r.u[i]<<','<<r.v[i]
@@ -86,9 +83,9 @@ struct ParticleTrace {
                    <<','<<r.risk[i]<<','<<r.order[i]<<','<<r.guard[i]<<','<<r.wallDV[i]
                    <<','<<count<<','<<wallCount<<','<<nearest<<','<<r.bias[i]<<','<<r.ratio[i]
                    <<','<<r.div[i]<<','<<r.divAfter[i]<<','<<r.pressure[i]<<','
-                   <<(c.previousPressure.empty()?0:c.previousPressure[i])<<','<<diagonal<<','<<penalty<<','<<source<<','
-                   <<flux<<','<<bulk<<','<<sum<<','<<residual<<','<<ax<<','<<ay<<','<<r.report.iterations
-                   <<','<<r.report.residual<<','<<r.report.tolerance<<'\n';
+                   <<(c.previousPressure.empty()?0:c.previousPressure[i])<<','<<diagonal<<','<<0<<','<<source<<','
+                   <<flux<<','<<0<<','<<sum<<','<<residual<<','<<ax<<','<<ay<<','<<r.report.iterations
+                   <<','<<r.report.residual<<','<<r.report.tolerance<<','<<r.deltaX[i]<<','<<r.deltaY[i]<<','<<r.divPressure[i]<<','<<r.divRepair[i]<<'\n';
         }
         if(retry||step%32==0){samples.flush();edges.flush();}
     }

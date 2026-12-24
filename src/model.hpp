@@ -36,7 +36,10 @@ struct Settings {
     double filter=.1,confirmRadius=1.25,repulsion=.25;
     bool confirm=false,regular=false;
     double mode0=0,modeNow=0,modeNext=0;
-    double viscosityPair=0,volumeGain=0,reentry=0;
+    double viscosityPair=0;
+    int projectionIters=0;
+    double wallWeight=.25;
+    bool surfaceRows=true;
     bool trace=false;
     bool rough=false;
     bool dynamic=false,shift=false,slip=false,channel=false,openTank=false;
@@ -65,11 +68,18 @@ struct LinearSolver {
     virtual ~LinearSolver()=default;
     virtual Report solve(CsrView a,const double* rhs,double* x,Control ctl)=0;
 };
+struct ProjectionReport {
+    int iterations=0,skipped=0;
+    bool converged=false;
+    double before=0,after=0,maxChange=0,energy=0;
+};
 struct Result {
+    ProjectionReport repair;
+    Vec divPressure,divRepair,deltaX,deltaY;
     Vec xp,yp,up,vp,pressure,u,v,x,y,div,divAfter;
     Ind row,ptr,col,offset,neighbor;
     Vec val,rhs;
-    Vec wx,wy,beta,wallDV,projectU,projectV,bulk;
+    Vec wx,wy,beta,wallDV,projectU,projectV;
     double pairDE=0;
     Report report;
     int expanded=0,risks=0,lowOrder=0,contacts=0;

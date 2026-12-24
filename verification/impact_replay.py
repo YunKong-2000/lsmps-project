@@ -16,7 +16,7 @@ from scipy.sparse.linalg import splu
 from cloud_quality import data
 
 
-def replay(folder, step):
+def replay(folder, step, diagnostic=None):
     settings=json.loads((folder/'config.json').read_text())
     h=settings['dp_m']
     rho=settings['rho_kg_m3']
@@ -111,6 +111,8 @@ def replay(folder, step):
     assert error<.001,(step,error)
     print("replay error",step,error,abs(resid[~mask]-info["div_corrected"][~mask]).max(),flush=True)
     np.testing.assert_allclose(resid[~mask],info['div_corrected'][~mask],atol=1.e-5)
+    if diagnostic is not None:
+        return diagnostic(step,dt,h,rho,u,mask,dx,dy,gx,gy,L,sx,sy,normals,traces,extend,div,p,corrected)
     target=np.argmax(np.where(mask,0,abs(resid)))
     report=dict(step=step,time=t['t'],p_diff_max=error,div_peak_id=target,
                 div_before=div(u)[target],div_after=resid[target],p=p[target],

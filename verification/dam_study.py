@@ -2,20 +2,17 @@
 import argparse
 from pathlib import Path
 import subprocess
-import json
 import csv
 import sys
 
 from impact_metrics import audit
 
 CONFIGS = {
-    'legacy': (.25,0,0,0),
-    'raw': (0,0,0,0),
-    'pair': (0,1.1,0,0),
-    'no_reentry': (0,1.1,.03,0),
-    'reduced': (.05,1.5,.07,1),
-    'no_filter': (0,1.1,.03,1),
-    'no_bulk': (.05,1.5,0,1),
+    'raw': ['--projection','standard'],
+    'pair': ['--projection','standard','--pair-viscosity','1.1'],
+    'compatible': ['--projection','compatible'],
+    'interior': ['--projection','compatible','--interior-only'],
+    'no_wall_rows': ['--projection','compatible','--wall-weight','0'],
 }
 TRACE = ['--trace-ids','45,46,47,93,94,95,142,143,191,235',
          '--trace-steps','1,29,60,78,85,95,96,98,99,100,173,322,545,595,820,823,824']
@@ -31,15 +28,13 @@ def main():
     args=parser.parse_args()
     args.base.mkdir(parents=True,exist_ok=True)
     results=[]
-    for tag in args.variant or CONFIGS:
-        filt,pair,gain,penalty=CONFIGS[tag]
+    for tag in args.variant or ('raw','pair','compatible'):
         out=args.base/tag
         if (out/'dynamic').exists():
             raise FileExistsError(out/'dynamic')
         cmd=[str(args.exe.resolve()),'--case','dam_break','--dp',str(args.dp),
              '--dt-max',str(args.dt_max),'--end','1.5','--field-period','.025',
-             '--steps','10000','--filter',str(filt),'--pair-viscosity',str(pair),
-             '--volume-gain',str(gain),'--reentry',str(penalty),'--output',str(out)]
+             '--steps','10000','--filter','0',*CONFIGS[tag],'--output',str(out)]
         if args.dp==.0125:cmd.extend(TRACE)
         with (args.base/(tag+'.log')).open('w') as log:
             code=subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT).returncode

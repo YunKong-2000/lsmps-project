@@ -19,11 +19,11 @@ def check(exe):
                            cwd=ROOT,check=True,stdout=subprocess.DEVNULL,timeout=120)
             return path/'dynamic'
         trace=['--trace-ids','46,94,143,191','--trace-steps','29,78,99']
-        a=run('raw',*trace)
-        b=run('control')
+        a=run('raw','--projection','standard',*trace)
+        b=run('control','--projection','standard')
         assert (a/'final.vtp').read_bytes()==(b/'final.vtp').read_bytes()
-        c=run('dissipation',*trace,'--pair-viscosity','1.5','--volume-gain','.07','--reentry','1')
-        d=run('reentry',*trace,'--reentry','1')
+        c=run('dissipation',*trace,'--pair-viscosity','1.1')
+        d=run('compatible',*trace,'--projection','compatible')
         for path in (a,c,d):
             with (path/'trace.csv').open() as stream:
                 rows=list(csv.DictReader(stream))
@@ -43,19 +43,30 @@ def check(exe):
                     assert len(incidences)==int(row['neighbors'])+int(row['wall_flux_rows'])
                     for key in ('accel_x','accel_y'):
                         assert math.isclose(sum(float(e[key]) for e in incidences),float(row[key]),abs_tol=1e-9)
+            assert all(float(row['reentry_diag'])==0 and float(row['source_bulk_pa'])==0 for row in rows)
+            with (path/'steps.csv').open() as stream:
+                steps=list(csv.DictReader(stream))
+            cfg=json.loads((path/'stabilization.json').read_text())
+            assert cfg['volume_gain']==cfg['reentry']==0
             if path==d:
-                assert any(float(row['reentry_diag'])>0 for row in rows)
+                assert all(float(r['linear_after']) <= float(r['linear_before'])+1e-10 for r in steps)
+                assert all(float(r['repair_delta_E'])<=1e-10 and float(r['pair_delta_E'])==0 for r in steps)
+                assert max(abs(float(r['repair_du'])) for r in rows)>0
+                assert max(float(s['div_after_rms']) for s in steps)<.1
+                assert json.loads((path/'summary.json').read_text())['filter']==0
             if path==c:
                 stat=json.loads((path/'summary.json').read_text())
                 assert stat['pair_energy_loss']>0
-                with (path/'steps.csv').open() as stream:
-                    steps=list(csv.DictReader(stream))
                 assert max(float(step['pair_delta_E']) for step in steps)<=1e-10
-                assert any(float(step['bulk_source_rms'])>0 for step in steps)
+                assert all(int(step['repair_iters'])==0 for step in steps)
             if path==a:
                 hit=next(r for r in rows if int(r['events'])&8 and abs(float(r['div_corrected']))>=1)
                 assert (int(hit['step']),int(hit['id']))==(29,94)
-        print('PASS: trace invariance, earliest threshold, PPE row budget, edge sum, return penalty, dissipation')
+        for opt in ['--volume-gain','--reentry','--filter']:
+            proc=subprocess.run([str(exe),'--case','dam_break','--steps','2',opt,'0.05','--check'],
+                                capture_output=True,cwd=ROOT,timeout=30)
+            assert proc.returncode==2
+        print('PASS: trace invariance, first threshold, PPE budget, compatible correction, control isolation')
 
 
 if __name__=='__main__':
