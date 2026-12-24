@@ -1,4 +1,46 @@
-# LSMPS 不可压缩自由面求解器研究综述与选型
+# LSMPS 二维不可压缩自由面求解器
+
+**M0–M2 单步验证版** · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
+
+本版提供单张 NVIDIA GPU 上的 FP64 压力投影。稳定 ID 和预设自由面标签用于当前两个回归算例。预条件 BiCGSTAB 调用 cuSPARSE 和 cuBLAS。AMGX 预留接口，尚未链接。首版不依赖服务器联网安装第三方头文件。
+
+### 在 Mac 上复算
+
+```bash
+cmake -S . -B build/mac -DLSMPS_CUDA=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build/mac --parallel 4
+ctest --test-dir build/mac --output-on-failure
+python3 verification/check_projection.py --exe build/mac/lsmps_reference
+```
+
+参考目标与 GPU 共用算子及迭代控制。最后一行另用 NumPy QR 和 SciPy 稀疏直接解作独立核验。建议使用 SciPy 1.13 或更新版本。
+
+### 在 Linux 单卡上运行
+
+以下示例假定 CUDA 12.2 安装在标准路径，按可用设备设置 CUDA_VISIBLE_DEVICES。
+
+```bash
+export CUDA_VISIBLE_DEVICES=1
+export LD_LIBRARY_PATH="/usr/local/cuda-12.2/lib64:${LD_LIBRARY_PATH:-}"
+cmake -S . -B build/cuda122 -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.2/bin/nvcc \
+  -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++ -DCMAKE_CUDA_ARCHITECTURES=80-real \
+  -DCUDAToolkit_ROOT=/usr/local/cuda-12.2
+cmake --build build/cuda122 --parallel 4
+ctest --test-dir build/cuda122 --output-on-failure
+./build/cuda122/lsmps --case hydrostatic --dp 0.03125 --steps 1 --dump-ppe
+./build/cuda122/lsmps --case rotating_square --dp 0.02 --steps 1 --dump-ppe
+./build/cuda122/lsmps --case dam_break --init-only
+```
+
+- 六个 JSON 输入均可使用 `--init-only`，生成粒子和单层壁点。仅静水与旋转方块可执行单步。启用多步、移位、自动液面识别和完整进出口求解属于后续阶段。
+- 读取 `cases/defaults.json` 和指定算例。可用 `--case-dir`、`--dp`、`--dt-max` 覆盖输入目录、粒距和步长上限。当前阶段不执行配置中后续阶段的移位和时间循环。
+- 输出放在 `--output`、环境变量 `LSMPS_OUTPUT_DIR` 或自动生成的结果目录下的 `m0m2/`，已有同名批次会拒绝覆盖。`--check` 只在终端输出验收结果。`--self-test` 检查网格、算子与非对称线性求解。
+- `projection.csv` 中的 p_pa 作用于预测坐标 x_star、y_star，校正位置和速度另列。VTP 给出初态与校正态。指定 `--dump-ppe` 时，额外输出从 1 开始编号的 Matrix Market 矩阵和按压力尺度归一化的右端。CSV 中 row 从 0 开始，−1 表示已知表压点。
+- 验证批次可用 `python3 verification/check_projection.py --dump 路径/m0m2` 复查。本脚本针对默认单位槽和单位方块，需要完整的矩阵、邻域、CSV 与 VTP 文件。
+- 源码入口见 [main.cpp](src/main.cpp)、[投影流程](src/engine.hpp)、[固定尺寸拟合](src/fit.hpp)、[BiCGSTAB](src/bicgstab.hpp) 和 [CSR 求解接口](src/model.hpp)。
+
+## 研究综述与选型
 
 检索截至 2026-12-24。范围为单相、单分辨率、单层壁面粒子、自由面和进出口，目标平台为单 GPU 全程 FP64。以公开期刊论文为主，按对本项目的贡献筛选。部分论文只能核对摘要和章节预览，未从摘要推断实现参数。下文区分论文结果、建议方案和本地计算。
 
@@ -115,4 +157,4 @@ B = [X, Y, X², XY, Y²]
 3. **单层壁与移位。** 先验证壁段间隙、角点与斜撞，再比较干床溃坝的压力冲量。分层开启移位，用驻波测耗散和面积漂移。
 4. **长时与开放边界。** 做平板通道、注水、受迫晃荡和滚摆。方滴毛细圆化保留为后续可选测试。
 
-已完成固定几何静水、旋转方块首步投影、合成点云判定、压力扰动、纯移位及直壁轨迹检查。动态自由面、完整冲击载荷和 GPU 性能尚未验证。
+静水和旋转方块的单步 CUDA 投影已通过 A100 验证。动态自由面、完整冲击载荷和长期运行性能尚未验证。

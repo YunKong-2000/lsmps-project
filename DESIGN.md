@@ -1,6 +1,6 @@
 # 二维 LSMPS 单 GPU 求解器开发方案
 
-**设计状态**　首版详细设计，面向实现和代码评审。[六个算例输入](cases/)和[首步压力参考程序](verification/first_projection.py)已可在 Mac 检查。下述 C++ 接口、CUDA 内核和命令行是待实现的约定。本文更新了早期综述中的时间推进顺序。
+**设计状态**　M0–M2 已交付单步验证版本，实施情况以[开发记录](PROGRESS.md)为准。[六个算例输入](cases/)和[首步压力参考程序](verification/first_projection.py)已可在 Mac 检查。下述章节还包含后续阶段的规划。本文更新了早期综述中的时间推进顺序。
 
 ## 1　先做出可以判定对错的程序
 
@@ -20,25 +20,27 @@
 
 ### 1.1　开发与部署技术栈
 
-实测远端有两张 A100 80GB PCIe，计算能力 8.0，驱动 535.247.01，G++ 9.4、CMake 4.3.1。默认 nvcc 属于 HPC SDK 12.9.86，独立安装的 CUDA 12.9.41 位于 `/usr/local/cuda-12.9`。本方案固定独立工具链。驱动满足 CUDA 12.x 的次版本兼容最低要求，但旧驱动对新特性和 PTX JIT 有限制。生成原生 sm_80 机器码，实际运行小测试后再认定可用。参阅 [NVIDIA 次版本兼容说明](https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html)、[CMake 架构选项](https://cmake.org/cmake/help/v3.24/prop_tgt/CUDA_ARCHITECTURES.html)及 [FindCUDAToolkit](https://cmake.org/cmake/help/latest/module/FindCUDAToolkit.html)。
+实测远端有两张 A100 80GB PCIe，计算能力 8.0，驱动 535.247.01，G++ 9.4、CMake 4.3.1。默认 nvcc 属于 HPC SDK 12.9.86，独立安装的 CUDA 12.9.41 位于 `/usr/local/cuda-12.9`。实测 CUDA 12.9 下 cuBLAS 初始化触发 Compute Sanitizer 报告，当前基线改为独立的 CUDA 12.2.91。驱动满足 CUDA 12.x 的次版本兼容最低要求，但旧驱动对新特性和 PTX JIT 有限制。生成原生 sm_80 机器码，实际运行小测试后再认定可用。参阅 [NVIDIA 次版本兼容说明](https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html)、[CMake 架构选项](https://cmake.org/cmake/help/v3.24/prop_tgt/CUDA_ARCHITECTURES.html)及 [FindCUDAToolkit](https://cmake.org/cmake/help/latest/module/FindCUDAToolkit.html)。
 
 - CMake 最低选 3.24。用 `find_package(CUDAToolkit REQUIRED)` 和导入目标 `CUDA::cudart`、`CUDA::cusparse`、`CUDA::cublas`。CUB 直接使用同一工具链的头文件。状态采用 RAII 显存包装，所有 CUDA 和库调用检查返回码。调试版在各阶段同步定位错误，发布版保留 `-lineinfo`，不用 `--use_fast_math`。
 - 通过 `CUDA_VISIBLE_DEVICES` 暴露指定空闲卡，进程内只选逻辑设备 0。启动记录 GPU 型号、UUID、运行库版本、驱动版本、编译架构、可用显存及提交号。不得由程序自动占用第二张卡。
-- 主机端输入采用 nlohmann/json 单头文件，实施时把固定版本和许可证随 Git 仓库提交，构建过程无需额外联网。输出用标准文件流，首版写 VTK XML PolyData 的 ASCII 格式，实数使用 Float64、17 位有效数字。Mac 端用 NumPy、SciPy 做独立验证。
-- 配置时指定以下参数，后续将其并入已有的 [job.sh](scripts/job.sh) 构建分支或项目预设。现有脚本还未固定这套工具链。切换编译器时使用新的构建目录，避免沿用旧缓存。
+- 主机端输入采用 nlohmann/json 单头文件，已把 3.12.0 版本和许可证随 Git 仓库提交，构建过程无需额外联网。输出用标准文件流，首版写 VTK XML PolyData 的 ASCII 格式，实数使用 Float64、17 位有效数字。Mac 端用 NumPy、SciPy 做独立验证。
+- 配置时指定以下参数，已有的 [job.sh](scripts/job.sh) 在检测到 12.2 时采用同一配置。切换编译器时使用新的构建目录，避免沿用旧缓存。
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+cmake -S . -B build/cuda122 -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_COMPILER=/usr/bin/g++ -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++ \
-  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.9/bin/nvcc \
-  -DCUDAToolkit_ROOT=/usr/local/cuda-12.9 -DCMAKE_CUDA_ARCHITECTURES=80-real
-cmake --build build --parallel 4
-CUDA_VISIBLE_DEVICES=0 ctest --test-dir build --output-on-failure
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.2/bin/nvcc \
+  -DCUDAToolkit_ROOT=/usr/local/cuda-12.2 -DCMAKE_CUDA_ARCHITECTURES=80-real
+cmake --build build/cuda122 --parallel 4
+CUDA_VISIBLE_DEVICES=0 ctest --test-dir build/cuda122 --output-on-failure
 ```
 
 M0 打印 CMake 选中的头文件与库路径，在服务器用 ldd 核对动态链接，再运行一次自写 FP64 核、CUB 排序、cuBLAS 点积和 cuSPARSE 乘法。确认无误后才开始性能调优。物理卡号 0 仅为示例。
 
 ### 1.2　目录和职责
+
+下列是完整版本的目标拆分。M0–M2 先将两种后端的共用实现放在 [engine.hpp](src/engine.hpp)、[grid.hpp](src/grid.hpp)、[fit.hpp](src/fit.hpp) 和 [bicgstab.hpp](src/bicgstab.hpp)。输入和输出由 case.cpp 与 main.cpp 处理，CUDA 和主机实例分别通过 cuda.cu 和 reference.cpp 构建。
 
 ```text
 CMakeLists.txt                生成 lsmps 和 lsmps_tests
@@ -141,7 +143,7 @@ D* u* = tr[M (I+Δt M)⁻¹] = 2ω²Δt / (1+ω²Δt²)
 1. 首版取格宽 3.8ℓ 覆盖一次扩域半径。对流体包围盒加缓冲，坐标用 floor 产生有符号格坐标。CUB 按格号稳定排序。每粒子只查相邻 3×3 格，再按欧氏距离和可见性筛选。主模板 3.1ℓ，异常模板使用 3.8ℓ 重新定权。排序范围不足先扩建，不能把飞溅点夹到边格。
 2. 固壁单层点按直线段等分，数量取 ceil(段长/ℓ)，位于每个小段中点，段首尾覆盖真实几何。角点保留两侧法向。矩形水槽直接与有限边界段相交，后续薄隔板再加格索引。给每条边声明流体侧，检查法向单位长度、端点闭合和开口范围。
 3. 邻居用 count → exclusive scan → fill，条件必须一致。禁止固定截断邻居。隔墙邻居从压力、速度、判面和移位同时去掉。液体中心近重合先报 ID 和距离，不用极小常数掩盖除零。对小点云与 CPU 全对全比对邻居集合。
-4. 规则二维内点在 3.1ℓ 内有 28 个非自身邻居。若一百万行各有 29 个非零，FP64 值加 32 位列索引和行偏移约 352 MB。再加两个每边系数阵列会多约 448 MB。首版只存 L，用同一几何和模板参数重算 G。首轮以每粒子一线程、每块 128 线程起测，统计寄存器溢出、隔墙测试量、稀疏乘及归约同步耗时。
+4. 规则二维内点在 3.1ℓ 内有 28 个非自身邻居。若一百万行各有 29 个非零，FP64 值加 32 位列索引和行偏移约 352 MB。再加两个每边系数阵列会多约 448 MB。M2 为便于单步复核，在扩域邻域上暂存两列 G 和一列 L 权重。后续评估只存 L 并重算 G 的显存收益。首轮以每粒子一线程、每块 128 线程起测，统计寄存器溢出、隔墙测试量、稀疏乘及归约同步耗时。
 
 ## 4　离散算子和压力系统
 
@@ -282,7 +284,7 @@ n₀  = 同一核在规则内部点阵上的权重和，排除自身
 | fields/*.vtp | 按物理时间输出。默认周期 0 表示关闭。分开存压力几何和接受态，文件含粒子 ID、时间和标志 |
 | debug/ | 按需保存 Matrix Market 矩阵、行号到 ID 映射、rhs、p、边界常数项及局部模板。异常时至少存一份小型 JSON 与邻域 CSV |
 
-CSV 每 10 步和异常退出前刷新，运行清单和场文件先写临时文件再改名。大矩阵和全场文件默认留在服务器。[同步脚本](remote.md)默认取日志、JSON、CSV，VTP 加 `--fields`，Matrix Market 的 .mtx 单独按需取。离线估算面积可对点云做 Delaunay 三角形筛选，按外接半径和穿墙条件过滤，记录阈值敏感性。初始几何偏差与时间漂移分开，不能以 Nℓ² 代替体积验证。该后处理不参与求解器判面。
+CSV 每 10 步和异常退出前刷新，运行清单和场文件先写临时文件再改名。大矩阵和全场文件默认留在服务器。[同步脚本](remote.md)默认取日志、JSON、CSV，VTP 加 `--fields`，Matrix Market 的 .mtx 用 `--ppe` 按需取。离线估算面积可对点云做 Delaunay 三角形筛选，按外接半径和穿墙条件过滤，记录阈值敏感性。初始几何偏差与时间漂移分开，不能以 Nℓ² 代替体积验证。该后处理不参与求解器判面。
 
 退出码建议 0 正常，2 输入错误，3 GPU/库故障，4 几何或秩失败，5 PPE 失败，6 越界或不变量失败，7 文件错误。失败时记录首个异常阶段、物理时刻、尝试号、稳定 ID、局部点坐标、掩码、系数和边界通量。保存最近 16 步统计，避免只导出发散后的 NaN。性能测量用 CUDA event 分开记录邻域、局部组装、线性迭代、校正和移位，另报同步、文件 IO 与总墙钟时间。以每个物理秒的耗时作主指标。
 
@@ -312,4 +314,4 @@ python3 verification/stability.py
 python3 verification/remote_workflow.py
 ```
 
-首步参考程序使用 NumPy 和带 rtol 参数的 SciPy，Mac 本次环境为 NumPy 2.0.2 和 SciPy 1.13.1。远程工作流测试使用临时仓库和模拟 SSH。完整 CUDA 求解器、真实服务器编译、全时程算例和 GPU 性能仍待开发。优先按 M0 → M1 → M2 交付，第二个迭代再引入自动判定、移位和复杂边界。
+首步参考程序使用 NumPy 和带 rtol 参数的 SciPy，Mac 本次环境为 NumPy 2.0.2 和 SciPy 1.13.1。远程工作流测试使用临时仓库和模拟 SSH。真实服务器编译和单步回归已通过。自动判定、移位、复杂边界与全时程性能待后续开发。
