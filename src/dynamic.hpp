@@ -209,7 +209,7 @@ inline void add_viscosity(const Case& c,double* u,double* v){
 namespace ls {
 // Work in the relative frame of a stationary tank. Only the finite projections
 // of the currently supported axis-aligned segments can constrain a trajectory.
-LS_HD inline bool constrain(Points q,Settings z,double h,double x0,double y0,double& x,double& y){
+LS_HD inline bool constrain(Points q,double h,double x0,double y0,double& x,double& y){
     bool contact=false;
     double guard=.05*h;
     for(int k=0;k<q.faces;++k){
@@ -236,8 +236,6 @@ LS_HD inline double clearance(Settings z,double x,double y){
 LS_HD inline double norm_weight(double r,double radius){
     double t=fmax(1-r/radius,0.);return t*t;
 }
-// Compute all displacements from the same post-advection snapshot. Rebuild
-// ARC geometry here; the PPE mask belonged to the predictor.
 // Least-squares velocity regularization. Preserve quadratic fields in a
 // well-supported cloud. The center sample is included with unit weight.
 inline void regularize(Stencil st,double* u,double* v,Settings z){
@@ -270,6 +268,7 @@ inline void regularize(Stencil st,double* u,double* v,Settings z){
     each(n,LS_FOR(int i){u[i]+=a[i];v[i]+=b[i];});
 }
 
+// Rebuild ARC on the post-advection snapshot before computing displacements.
 void redistribute(const Case& c,Result& r){
     Settings z=c.cfg;
     if(!z.shift||!z.lambda)return;

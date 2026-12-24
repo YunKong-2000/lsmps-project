@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include <stdexcept>
@@ -65,8 +66,8 @@ struct Result {
     Ind row,ptr,col,offset,neighbor;
     Vec val,rhs;
     Report report;
-    int expanded=0,risks=0,lowOrder=0,contacts=0,clipped=0;
-    double shiftMax=0,shiftEnergy=0,impulse=0,minGap=0,minPair=0,shiftMomentum=0;
+    int expanded=0,risks=0,lowOrder=0,contacts=0;
+    double shiftMax=0,shiftEnergy=0,impulse=0,minGap=0,shiftMomentum=0;
     Ind surface,risk;
     Vec bias,ratio,normalFlux;
     std::vector<unsigned> arcs;
@@ -78,6 +79,7 @@ struct Device {
 };
 Case load_case(const std::string& directory,const std::string& name,double dp,double dtMax);
 Device device();
+std::unique_ptr<LinearSolver> make_native();
 Result project(const Case&,bool dump,LinearSolver* alternate=nullptr);
 void self_test();
 void redistribute(const Case&,Result&);

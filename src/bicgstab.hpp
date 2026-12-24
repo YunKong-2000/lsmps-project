@@ -10,22 +10,33 @@ template<class T,auto Destroy> struct Handle {
     ~Handle(){if(h) Destroy(h);}
 };
 #endif
+// One context per evolving case. Rebind matrix descriptors each time
+// because particle ordering and CSR structure can change between steps.
+struct SolverContext {
+#ifdef __CUDACC__
+    Handle<cublasHandle_t,cublasDestroy> blas;
+    Handle<cusparseHandle_t,cusparseDestroy> sp;
+#endif
+};
 // Default stream, host scalars. Reuse the matrix descriptor and SpMV workspace
 // throughout a solve. There is no CPU copy of A in the CUDA implementation.
 class Algebra {
     CsrView A;
 #ifdef __CUDACC__
-    Handle<cublasHandle_t,cublasDestroy> blas;
-    Handle<cusparseHandle_t,cusparseDestroy> sp;
+    SolverContext& context;
     Handle<cusparseSpMatDescr_t,cusparseDestroySpMat> mat;
     Handle<cusparseDnVecDescr_t,cusparseDestroyDnVec> in,out;
     Handle<void*,cudaFree> scratch;
 #endif
 public:
-    Algebra(CsrView a,double* x,double* y):A(a){
+    Algebra(CsrView a,double* x,double* y,SolverContext& ctx):A(a)
 #ifdef __CUDACC__
-        CUDA_CALL(cublasCreate(&blas.h));
-        CUDA_CALL(cusparseCreate(&sp.h));
+        ,context(ctx)
+#endif
+    {
+#ifdef __CUDACC__
+        if(!context.blas.h)CUDA_CALL(cublasCreate(&context.blas.h));
+        if(!context.sp.h)CUDA_CALL(cusparseCreate(&context.sp.h));
         CUDA_CALL(cusparseCreateCsr(&mat.h,a.n,a.n,a.nnz,const_cast<int*>(a.ptr),
             const_cast<int*>(a.col),const_cast<double*>(a.val),CUSPARSE_INDEX_32I,
             CUSPARSE_INDEX_32I,CUSPARSE_INDEX_BASE_ZERO,CUDA_R_64F));
@@ -33,11 +44,11 @@ public:
         CUDA_CALL(cusparseCreateDnVec(&out.h,a.n,y,CUDA_R_64F));
         double one=1,zero=0;
         size_t bytes=0;
-        CUDA_CALL(cusparseSpMV_bufferSize(sp.h,CUSPARSE_OPERATION_NON_TRANSPOSE,&one,
+        CUDA_CALL(cusparseSpMV_bufferSize(context.sp.h,CUSPARSE_OPERATION_NON_TRANSPOSE,&one,
             mat.h,in.h,&zero,out.h,CUDA_R_64F,CUSPARSE_SPMV_CSR_ALG2,&bytes));
         if(bytes) CUDA_CALL(cudaMalloc(&scratch.h,bytes));
 #else
-        (void)x; (void)y;
+        (void)x; (void)y; (void)ctx;
 #endif
     }
     void mul(double* x,double* y){
@@ -45,7 +56,7 @@ public:
         CUDA_CALL(cusparseDnVecSetValues(in.h,x));
         CUDA_CALL(cusparseDnVecSetValues(out.h,y));
         double one=1,zero=0;
-        CUDA_CALL(cusparseSpMV(sp.h,CUSPARSE_OPERATION_NON_TRANSPOSE,&one,
+        CUDA_CALL(cusparseSpMV(context.sp.h,CUSPARSE_OPERATION_NON_TRANSPOSE,&one,
             mat.h,in.h,&zero,out.h,CUDA_R_64F,CUSPARSE_SPMV_CSR_ALG2,scratch.h));
 #else
         for(int i=0;i<A.n;++i){
@@ -58,7 +69,7 @@ public:
     double dot(const double* x,const double* y){
 #ifdef __CUDACC__
         double r;
-        CUDA_CALL(cublasDdot(blas.h,A.n,x,1,y,1,&r));
+        CUDA_CALL(cublasDdot(context.blas.h,A.n,x,1,y,1,&r));
         return r;
 #else
         return std::inner_product(x,x+A.n,y,0.);
@@ -67,7 +78,7 @@ public:
     double norm(const double* x){
 #ifdef __CUDACC__
         double r;
-        CUDA_CALL(cublasDnrm2(blas.h,A.n,x,1,&r));
+        CUDA_CALL(cublasDnrm2(context.blas.h,A.n,x,1,&r));
 #else
         double r=std::sqrt(dot(x,x));
 #endif
@@ -77,12 +88,13 @@ public:
 };
 
 struct Native final : LinearSolver {
+    SolverContext context;
     Report solve(CsrView A,const double* b,double* x,Control ctl) override {
         int n=A.n;
         if(!n) return {};
         D dr(n),dh(n),dp(n),dv(n),ds(n),dt(n),dz(n),dw(n),dinv(n);
         auto r=dr.p, shadow=dh.p,p=dp.p,v=dv.p,s=ds.p,t=dt.p,z=dz.p,w=dw.p,inv=dinv.p;
-        Algebra op(A,x,t);
+        Algebra op(A,x,t,context);
         Report rep;
         rep.tolerance=std::max(ctl.rtol*op.norm(b),ctl.atol*std::sqrt(double(n)));
         I status(Ind{0});

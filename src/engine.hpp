@@ -4,6 +4,7 @@
 #include <iomanip>
 
 namespace ls {
+std::unique_ptr<LinearSolver> make_native(){return std::make_unique<Native>();}
 Device device(){
 #ifdef __CUDACC__
     CUDA_CALL(cudaSetDevice(0));
@@ -96,7 +97,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
             rejected[i]=0;
             if(z.dynamic){
                 if(!(hypot(dt*u[i],dt*v[i])<h))rejected[i]=10;
-                constrain(q,z,h,x0[i],y0[i],x[i],y[i]);
+                constrain(q,h,x0[i],y0[i],x[i],y[i]);
                 if(z.channel && (x[i]<0||x[i]>z.width+h))rejected[i]=11;
             }
         }else{
@@ -209,8 +210,8 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         if(!mask[i]){
             int size=1;
             if(z.channel&&x[i]>z.width-h){
-                // Robin row for the open boundary. Interpolate the prescribed
-                // edge pressure between this sample and upstream samples.
+                // Eliminate a linear outlet trace. Interpolate the prescribed
+                // edge pressure from this sample and its upstream neighbors.
                 double sum=0;
                 for(int k=off[i];k<off[i+1];++k){
                     int j=idx[k];L[k]=0;
@@ -251,7 +252,6 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
             }
             else{
                 diagonal+=L[k]; // Include zero-pressure Dirichlet neighbors.
-                if(mask[j]&&z.channel)source+=L[k]*z.outlet;
                 if(!mask[j] && L[k]!=0){col[pos]=rows[j];a[pos++]=-L[k];}
             }
         }
@@ -276,7 +276,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     out.report=solver.solve(A,b,p,c.control);
     D pressure(n),un(total),vn(total),xn(n),yn(n),divFinal(n);
     auto pr=pressure.p,U=un.p,V=vn.p,X=xn.p,Y=yn.p,df=divFinal.p;
-    each(n,LS_FOR(int i){pr[i]=mask[i]?(z.channel?z.outlet:0):P*p[rows[i]];});
+    each(n,LS_FOR(int i){pr[i]=mask[i]?0:P*p[rows[i]];});
     each(n,LS_FOR(int i){
         double dx=0,dy=0;
         for(int k=off[i];k<off[i+1];++k){
@@ -286,14 +286,14 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         }
         U[i]=u[i]-dt/(rho*h)*dx;V[i]=v[i]-dt/(rho*h)*dy;
         // For the smooth, inviscid standing wave use drift then kick.
-        bool drift=z.dynamic&&z.openTank&&z.slip&&z.nu==0;
+        bool drift=z.dynamic&&z.openTank&&z.slip&&z.nu==0&&!z.rough;
         X[i]=x0[i]+dt*(drift?u0[i]:U[i]);Y[i]=y0[i]+dt*(drift?v0[i]:V[i]);
     });
     D deltaV(n);
     auto clip=deltaV.p;
     each(n,LS_FOR(int i){
         clip[i]=0;
-        if(z.dynamic && constrain(q,z,h,x0[i],y0[i],X[i],Y[i])){
+        if(z.dynamic && constrain(q,h,x0[i],y0[i],X[i],Y[i])){
             double vx=(X[i]-x0[i])/dt,vy=(Y[i]-y0[i])/dt;
             clip[i]=hypot(vx-U[i],vy-V[i]);U[i]=vx;V[i]=vy;
         }

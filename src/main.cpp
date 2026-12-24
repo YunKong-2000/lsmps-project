@@ -62,8 +62,11 @@ Args parse(int argc,char** argv){
         }else if(flag=="--output")args.out=value();
         else throw Error(2,"unknown option "+flag);
     }
-    if(args.name.empty()&&!args.tests)throw Error(2,"expected --case NAME [--init-only | --steps 1] [--dump-ppe] [--output DIR]");
+    if(args.name.empty()&&!args.tests)throw Error(2,"expected --case NAME [--init-only | --steps N | --end TIME] [--output DIR]");
     args.dynamic=args.dynamic||args.steps>1||args.end>0||args.period>=0||!args.shift.empty();
+    if(!args.init && !args.dynamic && !args.tests && args.name!="hydrostatic" && args.name!="rotating_square"){
+        args.dynamic=true;args.steps=1;
+    }
     if(args.init && (args.dynamic||args.steps))throw Error(2,"cannot advance init-only");
     if(args.init&&args.dump)throw Error(2,"cannot dump a PPE for initialization");
     if(args.out.empty()){

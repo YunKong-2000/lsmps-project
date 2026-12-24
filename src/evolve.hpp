@@ -80,11 +80,12 @@ static void field(const fs::path& path,const Case& c){
     write_vtp(path,c,nullptr);
 }
 static void probes(std::ostream& out,const Case& c,const Result& r,double time){
-    // Estimate wall pressure by extrapolating from the fluid side along the
-    // known boundary flux. Dry sensors and dry height stations have zero signal.
+    // Reconstruct a local intercept using a weighted fit in wall distance.
+    // Keep the raw flux extrapolation separate: a partially wetted probe
+    // can have no valid liquid-side intercept at the instant of first contact.
     double h=c.h;
     for(double y:c.probes){
-        double sum=0,W=0,q=0,dy=1.e300;
+        double sum=0,W=0,q=0,dy=1.e300,s0=0,s1=0,s2=0,p0=0,p1=0;
         for(size_t k=0;k<c.cloud.walls.size();++k){
             auto w=c.cloud.walls[k];
             if(w.nx==1 && std::abs(w.y-y)<dy){
@@ -95,8 +96,15 @@ static void probes(std::ostream& out,const Case& c,const Result& r,double time){
             double dx=c.cfg.width-r.xp[i],d=std::abs(y-r.yp[i]);
             double w=std::max(0.,1-dx/(1.5*h))*std::max(0.,1-d/(.5*c.probeDiameter+h));
             sum+=w*(r.pressure[i]+q*dx);W+=w;
+            double a=dx/h;
+            double weight=std::max(0.,1-a/3.)*std::max(0.,1-d/(.5*c.probeDiameter+1.5*h));
+            s0+=weight;s1+=weight*a;s2+=weight*a*a;
+            p0+=weight*r.pressure[i];p1+=weight*a*r.pressure[i];
         }
-        out<<time<<",wall_Pa,"<<y<<','<<(W?sum/W:0)<<','<<(W>0)<<'\n';
+        double det=s0*s2-s1*s1;
+        bool supported=W>0&&det>.05*s0*s0;
+        out<<time<<",wall_Pa,"<<y<<','<<(supported?(p0*s2-p1*s1)/det:0)<<','<<supported<<'\n';
+        out<<time<<",wall_flux_Pa,"<<y<<','<<(W?sum/W:0)<<','<<(W>0)<<'\n';
     }
     for(double x:c.gauges){
         double val=0,weight=0;
@@ -144,6 +152,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         attempts<<"step,t,dt,attempt,status,reason\n";
         fs::create_directories(path/"fields");
     }
+    auto solver=make_native();
     while(accepted<limit && time<z.end){
         auto tic=std::chrono::steady_clock::now();
         double speed=0;
@@ -157,6 +166,8 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         dt=std::min(dt,z.end-time);
 
         Result r;
+        std::vector<std::uint64_t> ids;
+        if(!path.empty()&&z.channel)ids=f.id;
         double energy=0,div0=0,div1=0,umax=0,front=0,newAcc=0,pmin=0,pmax=0;
         double centerP=0,angular=0,velError=0,dropError=0;
         int flips=0,surface=0;
@@ -164,8 +175,8 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         for(int retry=0;;++retry){
             c.dt=dt;
             try{
-                if(!(dt>1.e-5*z.dtMax && time+dt>time))throw Error(6,"time step collapsed");
-                r=project(c,false);
+                if(!(dt>1.e-5*std::min(z.dtMax,z.end) && time+dt>time))throw Error(6,"time step collapsed");
+                r=project(c,false,solver.get());
                 redistribute(c,r);
                 measure(c,r);
                 energy=div0=div1=umax=newAcc=0;front=r.x[0];flips=surface=0;
@@ -216,7 +227,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
             }
         }
         ++accepted;time+=dt;
-        if(std::abs(time-z.end)<=std::max(1e-12*z.end,1.e-5*z.dtMax))time=z.end;
+        if(std::abs(time-z.end)<=std::max(1e-12*z.end,1.e-5*std::min(z.dtMax,z.end)))time=z.end;
         dtPrev=normalDt;acc=std::max(newAcc,std::hypot(c.gx,c.gy));
         if(c.name=="hydrostatic"){
             double top=*std::max_element(r.yp.begin(),r.yp.end());
@@ -233,8 +244,8 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
             probes(probe,c,r,time);
             if(time>=z.end||accepted==limit){
                 save(path/"pressure.csv",[&](auto& o){
-                    o<<"slot,x_star,y_star,p_pa,surface,arc_mask,risk,bias,lap_ratio,div_before,div_corrected\n";
-                    for(size_t i=0;i<n;++i)o<<i<<','<<r.xp[i]<<','<<r.yp[i]<<','<<r.pressure[i]
+                    o<<"id,x_star,y_star,p_pa,surface,arc_mask,risk,bias,lap_ratio,div_before,div_corrected\n";
+                    for(size_t i=0;i<n;++i)o<<(z.channel?ids[i]:f.id[i])<<','<<r.xp[i]<<','<<r.yp[i]<<','<<r.pressure[i]
                         <<','<<r.surface[i]<<','<<r.arcs[i]<<','<<r.risk[i]<<','<<r.bias[i]
                         <<','<<r.ratio[i]<<','<<r.div[i]<<','<<r.divAfter[i]<<'\n';
                 });
