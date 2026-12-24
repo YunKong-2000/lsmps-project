@@ -43,7 +43,8 @@ exec /bin/bash -c "$*"
     arg = "sample 'with spaces' $HOME"
     run('scripts/remote_run.sh', 'ok', 'bash', '-c',
         'echo "$1"; cd "$LSMPS_OUTPUT_DIR"; echo 1 > probe.csv; '
-        'echo vtp > step.vtp; echo private > .hidden.log; echo checkpoint > file.bin',
+        'echo vtp > step.vtp; echo private > .hidden.log; echo checkpoint > file.bin; '
+        'echo matrix > A.mtx; echo edges > neighbors.csv',
         'job', arg)
     folder = next((local/'ok').iterdir())
     assert (folder/'run.log').read_text().strip() == arg
@@ -52,7 +53,9 @@ exec /bin/bash -c "$*"
     assert not (folder/'.hidden.log').exists()
     assert len((folder/'commit.txt').read_text().strip()) >= 40
     (folder/'local.txt').write_text('keep')
-    run('scripts/sync_results.sh', 'ok', '--fields')
+    assert not (folder/'A.mtx').exists() and not (folder/'neighbors.csv').exists()
+    run('scripts/sync_results.sh', 'ok', '--fields', '--ppe')
+    assert (folder/'A.mtx').exists() and (folder/'neighbors.csv').exists()
     assert (folder/'step.vtp').exists() and (folder/'local.txt').exists()
     assert not (folder/'file.bin').exists()
     run('scripts/remote_run.sh', 'fail', 'bash', '-c', 'echo failure >&2; exit 7', expect=7)

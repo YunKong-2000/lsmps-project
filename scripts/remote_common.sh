@@ -11,17 +11,23 @@ done
 [[ $LSMPS_INTERVAL =~ ^[1-9][0-9]*$ ]] || fail '同步间隔应为正整数秒'
 ssh_cmd=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
 sync_once() {
-    local sub="" fields=no arg dst
+    local sub="" fields=no ppe=no arg dst
     for arg in "$@"; do
         case "$arg" in
             --fields) fields=yes ;;
-            *) [[ -z $sub && $arg =~ ^[a-zA-Z0-9_][a-zA-Z0-9._/-]*$ && $arg != *..* ]] || fail '用法: [算例名或相对目录] [--fields]'
+            --ppe) ppe=yes ;;
+            *) [[ -z $sub && $arg =~ ^[a-zA-Z0-9_][a-zA-Z0-9._/-]*$ && $arg != *..* ]] || fail '用法: [算例名或相对目录] [--fields] [--ppe]'
                sub="${arg%/}/" ;;
         esac
     done
     dst="$root/results/$sub"
     mkdir -p "$dst"
     local filters=('--exclude=.*' '--include=*/')
+    if [[ $ppe == yes ]]; then
+        filters+=('--include=*.mtx')
+    else
+        filters+=('--exclude=neighbors.csv' '--exclude=rhs.csv')
+    fi
     for ext in log csv tsv json jsonl txt out err yaml yml; do
         filters+=("--include=*.$ext")
     done

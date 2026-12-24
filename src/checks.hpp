@@ -2,7 +2,7 @@
 #include "engine.hpp"
 
 namespace ls {
-inline void test_cloud(bool perturb,bool barrier){
+inline void test_cloud(bool perturb,bool barrier,bool tank=false){
     Vec x,y;
     for(int i=0;i<9;++i)for(int j=0;j<9;++j){
         x.push_back(j+.5+(perturb?.13*std::sin(7*i+j):0));
@@ -10,10 +10,20 @@ inline void test_cloud(bool perturb,bool barrier){
     }
     std::vector<Segment> faces;
     if(barrier) faces.push_back({4.,0.,4.,9.});
+    int fluid=int(x.size());
+    std::vector<Wall> walls;
+    if(tank){
+        for(int k=0;k<9;++k){
+            walls.push_back({k+.5,0,0,-1,1,0});
+            walls.push_back({0,k+.5,-1,0,1,1});
+        }
+        for(auto w:walls){x.push_back(w.x);y.push_back(w.y);}
+    }
+    Buffer<Wall> samples(walls);
     Buffer<Segment> seg(faces);
     int n=int(x.size());
     D X(x),Y(y);
-    Points pts{n,n,X.p,Y.p,seg.p,int(faces.size())};
+    Points pts{fluid,n,X.p,Y.p,seg.p,int(faces.size())};
     auto edges=neighbors(pts,{-4,-4,3.8,6,6});
     auto ptr=edges.offset.host(),col=edges.index.host();
     for(int i=0;i<n;++i){
@@ -23,20 +33,26 @@ inline void test_cloud(bool perturb,bool barrier){
             (!barrier||(x[i]<4)==(x[j]<4))) expected.push_back(j);
         if(actual!=expected) throw Error(4,"neighbor set mismatch");
     }
-    Stencil st{pts,nullptr,edges.offset.p,edges.index.p,1,3.1,3.8};
+    Stencil st{pts,samples.p,edges.offset.p,edges.index.p,1,3.1,3.8};
     D gx(col.size()),gy(col.size()),lap(col.size());
     auto a=gx.p,b=gy.p,l=lap.p;
-    I flag(n);
+    I flag(fluid);
     auto status=flag.p;
-    each(n,LS_FOR(int i){status[i]=!st.weights(i,3.1,a,b,l);});
+    each(fluid,LS_FOR(int i){status[i]=!st.weights(i,3.1,a,b,l);});
     check_status(flag,"polynomial test");
     auto ax=gx.host(),ay=gy.host(),al=lap.host();
-    for(int i=0;i<n;++i) for(int d=0;d<6;++d){
+    for(int i=0;i<fluid;++i) for(int d=0;d<6;++d){
         double sx=0,sy=0,sl=0;
         for(int k=ptr[i];k<ptr[i+1];++k){
             double dx=x[col[k]]-x[i],dy=y[col[k]]-y[i];
             double diff[]={0,dx,dy,dx*dx,dx*dy,dy*dy};
-            sx+=ax[k]*diff[d];sy+=ay[k]*diff[d];sl+=al[k]*diff[d];
+            double z=diff[d];
+            if(col[k]>=fluid){
+                auto w=walls[col[k]-fluid];
+                double normal[]={0,w.nx,w.ny,2*dx*w.nx,dy*w.nx+dx*w.ny,2*dy*w.ny};
+                z=normal[d];
+            }
+            sx+=ax[k]*z;sy+=ay[k]*z;sl+=al[k]*z;
         }
         if(std::abs(sx-(d==1))>1e-9||std::abs(sy-(d==2))>1e-9||
            std::abs(sl-2*(d==3||d==5))>1e-9)throw Error(4,"polynomial error");
@@ -46,6 +62,7 @@ void self_test(){
     test_cloud(false,false);
     test_cloud(true,false);
     test_cloud(true,true);
+    test_cloud(true,false,true);
     I flag(1); auto f=flag.p;
     each(1,LS_FOR(int){
         Fit<5> singular{};

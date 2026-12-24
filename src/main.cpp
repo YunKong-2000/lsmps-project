@@ -7,6 +7,7 @@
 #include <iomanip>
 #include <iostream>
 #include <chrono>
+#include <algorithm>
 namespace fs=std::filesystem;
 namespace ls {
 using J=nlohmann::json;
@@ -139,6 +140,17 @@ int execute(const Args& args,fs::path& batch){
         area+=f.area[i];
         if(f.id[i]!=i||!(f.area[i]>0)||!std::isfinite(f.x[i]+f.y[i]+f.u[i]+f.v[i]))
             throw Error(4,"invalid seed");
+    }
+    if(args.check&&args.init){
+        auto g=J::parse(c.json).at("geometry");
+        double expected=0;
+        if(c.name=="rotating_square") expected=std::pow(g.at("side_m").get<double>(),2);
+        else expected=g.at(c.name=="dam_break"?"column_width_m":"width_m").get<double>()*
+                      g.at(c.name=="channel"?"height_m":"water_depth_m").get<double>();
+        if(std::abs(area-expected)>1e-9*expected)throw Error(6,"seed area regression");
+        for(const auto& w:f.walls)
+            if(w.length<=0||w.length>c.h*(1+1e-10)||std::abs(std::hypot(w.nx,w.ny)-1)>1e-12)
+                throw Error(6,"invalid wall sample");
     }
     summary["area_m2"]=area;
     if(!args.init){

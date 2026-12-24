@@ -27,16 +27,20 @@ nohup bash -c '
     trap finish EXIT
     mode=$1
     shift
+    build=build
+    options=()
+    if [[ -x /usr/local/cuda-12.2/bin/nvcc ]]; then
+        toolkit=/usr/local/cuda-12.2
+        build=build/cuda122
+        export LD_LIBRARY_PATH="$toolkit/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        options+=(-DCMAKE_CUDA_COMPILER="$toolkit/bin/nvcc"
+                  -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++
+                  -DCUDAToolkit_ROOT="$toolkit"
+                  -DCMAKE_CUDA_ARCHITECTURES=80-real)
+    fi
     if [[ $mode == build ]]; then
-        options=()
-        if [[ -x /usr/local/cuda-12.9/bin/nvcc ]]; then
-            options+=(-DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.9/bin/nvcc
-                      -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++
-                      -DCUDAToolkit_ROOT=/usr/local/cuda-12.9
-                      -DCMAKE_CUDA_ARCHITECTURES=80-real)
-        fi
-        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "${options[@]}"
-        cmake --build build --parallel 4
+        cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release "${options[@]}"
+        cmake --build "$build" --parallel 4
     else
         "$@"
     fi

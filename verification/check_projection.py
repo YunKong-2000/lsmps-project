@@ -47,6 +47,21 @@ def compare(path):
     np.testing.assert_array_equal(table['row'][~surface], np.arange(A.shape[0]))
     np.testing.assert_array_equal(table['row'][surface], -1)
     np.testing.assert_array_equal(table['p_pa'][surface], 0)
+    # The search list includes dry walls, the pressure rows must not.
+    from scipy.spatial import cKDTree
+    points = q
+    if hydro:
+        walls = np.genfromtxt(path/'walls.csv', delimiter=',', names=True)
+        points = np.vstack([q, np.c_[walls['x'], walls['y']]])
+    rows, cols = np.loadtxt(path/'neighbors.csv', delimiter=',', dtype=int,
+                            skiprows=1, unpack=True)
+    factor = cfg['spatial']['retry_support_over_dp']
+    tree = cKDTree(points)
+    starts = np.searchsorted(rows, np.arange(len(points)+1))
+    for i, loc in enumerate(points):
+        js = sorted(j for j in tree.query_ball_point(loc, factor*h)
+                    if i != j and np.linalg.norm(points[j]-loc) < factor*h)
+        assert sorted(cols[starts[i]:starts[i+1]]) == js, f'neighbors of point {i}'
     a = mmread(path/'A.mtx').tocsr()
     rhs = np.loadtxt(path/'rhs.csv', skiprows=1)
     np.testing.assert_allclose(rhs, b, atol=1e-12, rtol=1e-10)
@@ -63,7 +78,7 @@ def compare(path):
         grad = np.c_[gx@p, gy@p] + known[:, :2]*(rho*g)
     else:
         grad = np.zeros_like(ref)
-        for i, ids in enumerate(cKDTree(ref).query_ball_point(ref, 3.1*h)):
+        for i, ids in enumerate(tree.query_ball_point(ref, 3.1*h)):
             ids = np.array([j for j in ids if j != i])
             x, y = ((ref[ids]-ref[i])/h).T
             B = np.c_[x, y, x*x, x*y, y*y]
