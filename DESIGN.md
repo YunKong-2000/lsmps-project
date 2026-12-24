@@ -1,6 +1,6 @@
 # 二维 LSMPS 单 GPU 求解器开发方案
 
-**设计状态**　M0–M2 已交付单步验证版本，实施情况以[开发记录](PROGRESS.md)为准。[六个算例输入](cases/)和[首步压力参考程序](verification/first_projection.py)已可在 Mac 检查。下述章节还包含后续阶段的规划。本文更新了早期综述中的时间推进顺序。
+**设计状态**　M0–M2 单步已验收，M3–M5 已有可运行的多步版本，M6 正在做收敛试验，实施情况以[开发记录](PROGRESS.md)为准。[六个算例输入](cases/)和[首步压力参考程序](verification/first_projection.py)已可在 Mac 检查。下述章节还包含后续阶段的规划。本文更新了早期综述中的时间推进顺序。
 
 ## 1　先做出可以判定对错的程序
 
@@ -314,4 +314,4 @@ python3 verification/stability.py
 python3 verification/remote_workflow.py
 ```
 
-首步参考程序使用 NumPy 和带 rtol 参数的 SciPy，Mac 本次环境为 NumPy 2.0.2 和 SciPy 1.13.1。远程工作流测试使用临时仓库和模拟 SSH。真实服务器编译和单步回归已通过。自动判定、移位、复杂边界与全时程性能待后续开发。
+首步参考程序使用 NumPy 和带 rtol 参数的 SciPy，Mac 本次环境为 NumPy 2.0.2 和 SciPy 1.13.1。远程工作流测试使用临时仓库和模拟 SSH。真实服务器编译和单步回归已通过。自动判定、移位和开口流动的当前实现见[多步说明](TRANSIENT.md)。强冲击载荷精度与全时程性能优化待继续。

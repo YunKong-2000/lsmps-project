@@ -1,0 +1,71 @@
+# 多步求解与回归指南
+
+[运行入口](README.md) · [开发进度](PROGRESS.md) · [数值设计](DESIGN.md)
+
+## 运行
+
+下例在 Mac 项目根目录使用主机参考程序。在服务器上将 exe 改成 build/cuda122/lsmps，按 [README](README.md) 设置单卡与库路径。使用不同的输出批次名，避免覆盖已有结果。
+
+```bash
+exe=build/mac/lsmps_reference
+"$exe" --case hydrostatic --dp .03125 --dt-max .005 --end 6.4 --output results/hydro
+"$exe" --case rotating_square --dp .02 --dt-max .002 --end 3 --field-period .05 --output results/square
+"$exe" --case dam_break --dp .0125 --dt-max .001 --end 1.5 --field-period .025 --output results/dam
+"$exe" --case channel --dp .002 --dt-max .015 --end 22 --output results/pipe
+"$exe" --case standing_wave --dp .025 --dt-max .004 --end 13 --output results/wave
+"$exe" --case sloshing --dp .025 --dt-max .004 --end 15 --output results/slosh
+```
+
+以上是本轮使用的**小规模验证参数**。JSON 内的默认粒距和步长可不同。每次运行用单一粒距，不能把一组回归结果外推到所有配置。
+
+| 参数 | 行为 |
+|---|---|
+| `--dynamic` | 启用动态判面和时间循环，未指定终点时用 JSON 的 end_s |
+| `--steps N` | 最多接受 N 个物理步，N>1 自动启用动态模式。与终点并用时取先到者 |
+| `--end T` | 覆盖物理终点并启用动态模式。最后一步截短 |
+| `--dt-max DT` | 时间步上限，还受速度、黏性、加速度和上步增长率限制 |
+| `--shift off` 或 `--shift zoned` | 覆盖算例的移位开关并启用动态模式 |
+| `--filter F` | 0 至 1 的速度正则化系数，0 关闭。此选项启用动态模式 |
+| `--field-period T` | 每次越过下一个输出时刻时写当前接受态，不改变物理步长。取正值，JSON 中 0 表示只写首尾 |
+| `--dynamic --steps 1` | 显式测试动态判面首步。静水、方块仅用 `--steps 1` 仍调用 M2 的已知标签路径 |
+| `--dump-ppe` | 只支持 M2，便于对照原始矩阵。多步模式拒绝此参数 |
+| `--check` | 只打印摘要和执行检查，不落盘。完整时序回归不要加此选项 |
+
+## 实现与适用范围
+
+1. [投影流程](src/engine.hpp) 在旧点云计算显式黏性，对预测位置建邻域，预测速度沿壁面法向提供通量。使用单卡 FP64 运算组装压力系统。复用 cuBLAS 和 cuSPARSE 句柄，每步更新 CSR 和矩阵描述符。按粒子 ID 延续上一步压力作为初猜，新粒子用近邻压力。
+2. [自由面](src/dynamic.hpp) 用半径 0.95ℓ、0.85ℓ 和 32 个角方向，遮挡实体壁段。危险行结合偏置、系数抵消、半角旋转复核和上步标签。墙面点的干湿按 1.15ℓ 内的液体邻居更新。完全充满的通道走独立开口条件。冲击区没有气相或自适应接触线模型。
+3. 先尝试扩邻域。定压表层二次模板失败时用一次压力梯度，近共线飞滴可退化为无压力加速度。高增益表层会退回一次基，并按需要对病态方向正则化。溃坝表层统一使用一次压力梯度。非表层若扩域后仍高度偏置但能形成一阶梯度，保留未知量，改用正权图拉普拉斯并补偿壁法向一阶矩。它仅保持径向二次量的归一化，不能假设全域二次一致。没有可用支撑时拒步。表面点降阶时散度诊断值可为零，统计只采用压力未知点。
+4. 预测速度作局部带常数项的二次重采样，默认系数为通道 0、溃坝 0.25、其他 0.08。溃坝额外将重采样修正的 35% 分给邻居均值差，并限制墙迹不超出含静止壁速的邻域速度范围。这些是当前经验稳定化参数，可能带来耗散。压力保留负值。对无黏、自由滑移的平静水槽和驻波，位置先用旧速度漂移，再以压力更新速度，减少长时振幅衰减。其他工况用校正速度推进。
+5. 单层固壁由轴对齐的有限段覆盖。预测和校正位置分别检查边界，以 0.05ℓ 为数值安全距离。校正点受限后重算速度，另记人工冲量。当前不支持任意旋转、曲面或非凸障碍物。溃坝瞬时撤门，顶端开放。受迫晃荡采用水平平移的槽坐标系。
+6. 开启移位后，物理推进结束再建邻域。按内部、次表面、外层、墙角和开口限制移位，并用速度梯度修正采样值。相邻点若可能过近，先检查双方候选和单方移动情形。未实现 VCPS 体积反馈。无表面张力或自由面曲线拟合。
+7. [时间循环](src/evolve.hpp) 在接受前只更新候选。发生可恢复的几何、线性或运动异常时减半步长，默认最多四次重试。能量或速度异常保护和最小步长防止算例停在单个时刻反复缩步。拒步不提交粒子增删、压力初值、标签或开口余量。
+8. 通道只支持直的完全湿润入口和单向出口。入口按槽积分抛物线通量并保留余量，实际越过出口后按稳定 ID 删除。距出口一粒距内用上游点向出口定压做线性延拓。压降指标来自相对出口的线性斜率，速度与 Poiseuille 解析剖面对比。该算例从充分发展状态启动，不能检验突然开阀、回流或自由面交叉开口。
+
+## 输出与判读
+
+输出根目录为 `--output`、远端 `LSMPS_OUTPUT_DIR` 或本地自动批次，以下文件位于其 `dynamic/` 子目录。
+
+| 文件 | 内容 |
+|---|---|
+| summary.json、config.json、environment.json | 接受步、终点、求解器真残差统计对应的运行配置、设备、物理监控。area_m2 是初始权重和，dt_s 是启动步长。实际步长在 steps.csv |
+| steps.csv | 每步风险、标签变化、降阶、迭代、PPE 真残差和容差、散度、能量、角动量、最小壁距、移位上限、进出账和耗时。front_m 为近底最远点，可能含飞滴 |
+| probes.csv | 波高、截面速度、测压。wall_Pa 为液体侧加权线性距离拟合的截距，标记为 1 才有支撑。wall_flux_Pa 为通量外推原始对照，部分湿润时可能偏大。wet=0 的占位零值不应算成有效压力 |
+| pressure.csv | 最后一次投影的稳定 ID、预测位置、压力、ARC 掩码、风险和散度。若有开口增删，点数与最终 VTP 可不同 |
+| initial.vtp、fields/step_*.vtp、final.vtp | ParaView 可打开的粒子位置、速度、ID、面积权重和表面标记。标记来自本步压力投影，输出坐标则含移位 |
+| attempts.csv、failed_step.json、last_accepted.vtp、failure.json | 拒步明细。耗尽重试保存最近接受态，退出码非零，不写成功摘要 |
+
+`contacts` 为粒子被校正的累计次数，同一粒子可重复计数。`total_contact_impulse` 是各次修正冲量**模之和**，不能作为真实压力冲量。时间精度、体积和载荷仍须分开验证。动态实现的邻域、算子、压力、判面和移位在 CUDA 目标使用 GPU。当前主机负责步长、开口提交与统计，各步仍有主机往返和显存分配，未完成全驻留性能优化。
+
+## 复现与加密
+
+```bash
+python3 verification/step_contract.py build/mac/lsmps_reference
+python3 verification/series.py results/verify1 --exe build/mac/lsmps_reference
+python3 verification/series.py results/wave-fine --exe build/mac/lsmps_reference --case standing_wave --refine 2
+python3 verification/series.py results/wave-halfdt --exe build/mac/lsmps_reference --case standing_wave --time-refine 2
+```
+
+[series.py](verification/series.py) 需要 NumPy 和 SciPy。省略 `--exe` 可核验已同步的批次。脚本检查时刻、真实残差、壁距、粒子收支和稳定 ID，并生成 `metrics.csv`。面积是保留外接圆半径不超过 1.5ℓ 或 2ℓ 的 Delaunay 三角形面积之和，相对初始同口径值计算。它遗漏薄片、孤立飞滴和半粒边缘，不能直接当成物理质量误差。
+
+驻波以 x=0.1 m 的首十个峰测周期，比较第十峰和首个输出时刻的振幅。溃坝和晃荡暂时只检查运行完整性及测点可用性，尚未进行实验逐时程匹配。强冲击下临界判面接近阈值，CPU 与 GPU 长时轨迹可分离，应比统计量及不同分辨率结果。

@@ -1,8 +1,8 @@
 # LSMPS 二维不可压缩自由面求解器
 
-**M0–M2 单步验证版** · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
+**二维多步研究版** · [多步求解与验收](TRANSIENT.md) · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
 
-本版提供单张 NVIDIA GPU 上的 FP64 压力投影。稳定 ID 和预设自由面标签用于当前两个回归算例。预条件 BiCGSTAB 调用 cuSPARSE 和 cuBLAS。AMGX 预留接口，尚未链接。首版不依赖服务器联网安装第三方头文件。
+本版提供单张 NVIDIA GPU 上的 FP64 压力投影。支持六个多步工况，保留静水和旋转方块的已知标签单步回归路径。预条件 BiCGSTAB 调用 cuSPARSE 和 cuBLAS。AMGX 预留接口，尚未链接。首版不依赖服务器联网安装第三方头文件。
 
 ### 在 Mac 上复算
 
@@ -31,11 +31,13 @@ ctest --test-dir build/cuda122 --output-on-failure
 ./build/cuda122/lsmps --case hydrostatic --dp 0.03125 --steps 1 --dump-ppe
 ./build/cuda122/lsmps --case rotating_square --dp 0.02 --steps 1 --dump-ppe
 ./build/cuda122/lsmps --case dam_break --init-only
+./build/cuda122/lsmps --case standing_wave --dp .025 --dt-max .004 --end 13
+./build/cuda122/lsmps --case dam_break --dp .0125 --dt-max .001 --end 1.5
 ```
 
-- 六个 JSON 输入均可使用 `--init-only`，生成粒子和单层壁点。仅静水与旋转方块可执行单步。启用多步、移位、自动液面识别和完整进出口求解属于后续阶段。
-- 读取 `cases/defaults.json` 和指定算例。可用 `--case-dir`、`--dp`、`--dt-max` 覆盖输入目录、粒距和步长上限。当前阶段不执行配置中后续阶段的移位和时间循环。
-- 输出放在 `--output`、环境变量 `LSMPS_OUTPUT_DIR` 或自动生成的结果目录下的 `m0m2/`，已有同名批次会拒绝覆盖。`--check` 只在终端输出验收结果。`--self-test` 检查网格、算子与非对称线性求解。
+- 六个 JSON 输入均可使用 `--init-only`，生成粒子和单层壁点。使用 `--steps N`（N>1）、`--end T` 或 `--dynamic` 进入动态求解。小规模算例均可运行，溃坝冲击载荷和剧烈变形下的面积保持仍待验证。
+- 读取 `cases/defaults.json` 和指定算例。可用 `--case-dir`、`--dp`、`--dt-max` 覆盖输入目录、粒距和步长上限。多步模式下可用 `--shift off`、`--shift zoned` 及 `--filter F` 对照稳定化选项。
+- 输出放在 `--output`、环境变量 `LSMPS_OUTPUT_DIR` 或自动生成的结果目录下的 `m0m2/`（单步回归）或 `dynamic/`（多步），已有同名批次会拒绝覆盖。`--check` 只在终端输出验收结果。`--self-test` 检查网格、算子与非对称线性求解。
 - `projection.csv` 中的 p_pa 作用于预测坐标 x_star、y_star，校正位置和速度另列。VTP 给出初态与校正态。指定 `--dump-ppe` 时，额外输出从 1 开始编号的 Matrix Market 矩阵和按压力尺度归一化的右端。CSV 中 row 从 0 开始，−1 表示已知表压点。
 - 验证批次可用 `python3 verification/check_projection.py --dump 路径/m0m2` 复查。本脚本针对默认单位槽和单位方块，需要完整的矩阵、邻域、CSV 与 VTP 文件。
 - 源码入口见 [main.cpp](src/main.cpp)、[投影流程](src/engine.hpp)、[固定尺寸拟合](src/fit.hpp)、[BiCGSTAB](src/bicgstab.hpp) 和 [CSR 求解接口](src/model.hpp)。
@@ -157,4 +159,4 @@ B = [X, Y, X², XY, Y²]
 3. **单层壁与移位。** 先验证壁段间隙、角点与斜撞，再比较干床溃坝的压力冲量。分层开启移位，用驻波测耗散和面积漂移。
 4. **长时与开放边界。** 做平板通道、注水、受迫晃荡和滚摆。方滴毛细圆化保留为后续可选测试。
 
-静水和旋转方块的单步 CUDA 投影已通过 A100 验证。动态自由面、完整冲击载荷和长期运行性能尚未验证。
+当前已通过 A100 多步运行测试，完整冲击载荷与大规模性能尚未验收。[进度和限制](PROGRESS.md)列出了实际算例参数和结果。

@@ -43,6 +43,8 @@ ssh amax 'cd ~/lsmps-project && git pull --ff-only'
 ./scripts/remote_run.sh hydrostatic env CUDA_VISIBLE_DEVICES=1 ./build/cuda122/lsmps --case hydrostatic --dp 0.03125 --steps 1 --dump-ppe
 ./scripts/remote_run.sh rotating_square env CUDA_VISIBLE_DEVICES=1 ./build/cuda122/lsmps --case rotating_square --dp 0.02 --steps 1 --dump-ppe
 ./scripts/sync_results.sh hydrostatic --fields --ppe
+./scripts/remote_run.sh standing_wave env CUDA_VISIBLE_DEVICES=1 ./build/cuda122/lsmps --case standing_wave --dp .025 --dt-max .004 --end 13
+./scripts/sync_results.sh standing_wave --fields
 ```
 
 编译与运行命令均从远程仓库根目录启动。算例名是日志的分组名，后面是实际程序和参数。程序通过环境变量 `LSMPS_OUTPUT_DIR` 获取本次专属的绝对输出目录。若程序未读取它，脚本只能保证捕获标准输出和标准错误。每次任务新建 `算例名/UTC时间-进程号-随机数/`，编译任务放在 `_build/`。仓库版本写入 `commit.txt`，输出写入 `build.log` 或 `run.log`，结束标志为 `exitcode.txt`，0 表示正常退出。
