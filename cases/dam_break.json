@@ -1,0 +1,19 @@
+{
+  "case": "dam_break",
+  "dp_m": 0.005,
+  "rho_kg_m3": 1000.0,
+  "nu_m2_s": 1e-6,
+  "gravity_m_s2": [0.0, -9.81],
+  "geometry": {
+    "width_m": 1.61, "height_m": 0.60,
+    "column_width_m": 0.60, "water_depth_m": 0.30,
+    "gauge_x_m": [0.30, 0.865, 1.114, 1.3625],
+    "probe_y_m": [0.003, 0.015, 0.030, 0.080],
+    "probe_diameter_m": 0.0042
+  },
+  "wall": "no_slip",
+  "dt_max_s": 0.0002,
+  "end_s": 1.5,
+  "shift": {"mode": "zoned"},
+  "output": {"field_period_s": 0.025}
+}

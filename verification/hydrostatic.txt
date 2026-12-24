@@ -1,0 +1,13 @@
+N  configuration              max|dp|/(rho*g*H)    max|a|/g
+16 surface                     5.32907052e-15   9.32802875e-15
+16 surface, jitter 0.1h        1.44328993e-15   5.27144100e-15
+16 top center p=0              3.12500000e-02   1.44634525e-14
+16 bottom flux=0               9.68750000e-01   1.00000000e+00
+32 surface                     5.01820807e-14   8.50430919e-14
+32 surface, jitter 0.1h        5.88418203e-15   2.40252360e-14
+32 top center p=0              1.56250000e-02   8.03803225e-14
+32 bottom flux=0               9.84375000e-01   1.00000000e+00
+64 surface                     2.80886425e-13   4.43423236e-13
+64 surface, jitter 0.1h        2.69784195e-14   7.56749062e-14
+64 top center p=0              7.81250000e-03   4.48086089e-13
+64 bottom flux=0               9.92187500e-01   1.00000000e+00

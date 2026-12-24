@@ -1,0 +1,5 @@
+# Copy to remote.local on the Mac. Use an existing SSH alias and absolute Linux paths.
+LSMPS_HOST=gpu-server
+LSMPS_REPO=/home/user/lsmps-project
+LSMPS_RESULTS=/home/user/lsmps-results
+LSMPS_INTERVAL=15

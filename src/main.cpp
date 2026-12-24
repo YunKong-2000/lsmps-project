@@ -1,0 +1,193 @@
+#include "model.hpp"
+#include <nlohmann/json.hpp>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <chrono>
+namespace fs=std::filesystem;
+namespace ls {
+using J=nlohmann::json;
+struct Args {
+    std::string name,dir=LSMPS_CASE_DIR;
+    fs::path out;
+    bool init=false,dump=false,check=false,tests=false;
+    double dp=0,dt=0;
+};
+Args parse(int argc,char** argv){
+    Args args;
+    for(int i=1;i<argc;++i){
+        std::string flag=argv[i];
+        auto value=[&](){
+            if(++i>=argc) throw Error(2,"missing value for "+flag);
+            return std::string(argv[i]);
+        };
+        auto positive=[&](){
+            std::string s=value();
+            size_t pos=0;
+            double x=std::stod(s,&pos);
+            if(pos!=s.size()||!std::isfinite(x)||x<=0)throw Error(2,"invalid "+flag);
+            return x;
+        };
+        if(flag=="--case")args.name=value();
+        else if(flag=="--case-dir")args.dir=value();
+        else if(flag=="--init-only")args.init=true;
+        else if(flag=="--check")args.check=true;
+        else if(flag=="--self-test")args.tests=true;
+        else if(flag=="--dump-ppe")args.dump=true;
+        else if(flag=="--dp")args.dp=positive();
+        else if(flag=="--dt-max")args.dt=positive();
+        else if(flag=="--steps"){
+            if(value()!="1")throw Error(2,"M2 supports exactly one step");
+        }else if(flag=="--output")args.out=value();
+        else throw Error(2,"unknown option "+flag);
+    }
+    if(args.name.empty()&&!args.tests)throw Error(2,"expected --case NAME [--init-only | --steps 1] [--dump-ppe] [--output DIR]");
+    if(args.init&&args.dump)throw Error(2,"cannot dump a PPE for initialization");
+    if(args.out.empty()){
+        auto path=std::getenv("LSMPS_OUTPUT_DIR");
+        if(path&&*path)args.out=path;
+        else args.out=fs::path("results")/args.name/std::to_string(
+            std::chrono::system_clock::now().time_since_epoch().count());
+    }
+    return args;
+}
+template<class Writer> void save(const fs::path& path,Writer writer){
+    auto temp=path;temp+=".part";
+    std::ofstream file;
+    file.exceptions(std::ios::failbit|std::ios::badbit);
+    file.open(temp);
+    file<<std::setprecision(17);
+    writer(file);
+    file.close();
+    fs::rename(temp,path);
+}
+void write_vtp(const fs::path& path,const Case& c,const Result* r){
+    const auto& f=c.cloud;
+    save(path,[&](auto& o){
+        auto n=f.x.size();
+        o<<"<?xml version=\"1.0\"?>\n<VTKFile type=\"PolyData\" version=\"0.1\" byte_order=\"LittleEndian\"><PolyData>\n"
+         <<"<Piece NumberOfPoints=\""<<n<<"\" NumberOfVerts=\""<<n<<"\" NumberOfLines=\"0\" NumberOfStrips=\"0\" NumberOfPolys=\"0\">\n<PointData>\n";
+        auto array=[&](const char* type,const char* name,auto& values){
+            o<<"<DataArray type=\""<<type<<"\" Name=\""<<name<<"\" format=\"ascii\">\n";
+            for(auto v:values)o<<v<<" ";
+            o<<"\n</DataArray>\n";
+        };
+        array("UInt64","id",f.id);array("Int32","surface",f.surface);
+        array("Float64","area",f.area);
+        array("Float64","u",r?r->u:f.u);array("Float64","v",r?r->v:f.v);
+        o<<"</PointData><Points><DataArray type=\"Float64\" NumberOfComponents=\"3\" format=\"ascii\">\n";
+        for(size_t i=0;i<n;++i)o<<(r?r->x[i]:f.x[i])<<" "<<(r?r->y[i]:f.y[i])<<" 0\n";
+        o<<"</DataArray></Points><Verts>\n";
+        array("UInt64","connectivity",f.id);
+        auto offsets=f.id;
+        for(auto& i:offsets)++i;
+        array("UInt64","offsets",offsets);
+        o<<"</Verts></Piece></PolyData></VTKFile>\n";
+    });
+}
+void write_data(const fs::path& root,const Case& c,const Result& r,bool dump){
+    const auto& f=c.cloud;
+    save(root/"projection.csv",[&](auto& o){
+        o<<"id,row,x_star,y_star,u_star,v_star,p_pa,u,v,x,y,div_star,div_corrected\n";
+        for(size_t i=0;i<f.x.size();++i)
+            o<<f.id[i]<<','<<r.row[i]<<','<<r.xp[i]<<','<<r.yp[i]<<','<<r.up[i]<<','<<r.vp[i]
+             <<','<<r.pressure[i]<<','<<r.u[i]<<','<<r.v[i]<<','<<r.x[i]<<','<<r.y[i]
+             <<','<<r.div[i]<<','<<r.divAfter[i]<<'\n';
+    });
+    if(!dump)return;
+    auto m=r.rhs.size();
+    save(root/"A.mtx",[&](auto& o){
+        o<<"%%MatrixMarket matrix coordinate real general\n"<<m<<" "<<m<<" "<<r.val.size()<<"\n";
+        for(size_t i=0;i<m;++i) for(int k=r.ptr[i];k<r.ptr[i+1];++k)
+            o<<i+1<<" "<<r.col[k]+1<<" "<<r.val[k]<<"\n";
+    });
+    save(root/"rhs.csv",[&](auto& o){o<<"rhs_scaled\n";for(double v:r.rhs)o<<v<<"\n";});
+    save(root/"neighbors.csv",[&](auto& o){
+        o<<"point,neighbor\n";
+        for(size_t i=0;i+1<r.offset.size();++i)
+            for(int k=r.offset[i];k<r.offset[i+1];++k)o<<i<<","<<r.neighbor[k]<<"\n";
+    });
+}
+int execute(const Args& args,fs::path& batch){
+    auto dev=device();
+    if(args.tests){self_test();std::cout<<dev.name<<" self-test passed\n";return 0;}
+    Case c=load_case(args.dir,args.name,args.dp,args.dt);
+    auto& f=c.cloud;
+    J summary={{"case",c.name},{"particles",f.x.size()},{"wall_samples",f.walls.size()},
+               {"dt_s",c.dt},{"pressure_scale_pa",c.scale},{"backend",dev.backend},
+               {"stage",args.init?"init":"first_projection"},{"shift_applied",false}};
+    if(!args.check){
+        fs::create_directories(args.out);
+        if(!fs::create_directory(args.out/"m0m2"))throw Error(7,"output batch already exists");
+        batch=args.out/"m0m2";
+        save(batch/"config.json",[&](auto& o){o<<c.json<<"\n";});
+        J env={{"name",dev.name},{"uuid",dev.uuid},{"arch",dev.arch},{"free_bytes",dev.freeBytes},
+               {"driver",dev.driver},{"runtime",dev.runtime},{"backend",dev.backend}};
+        save(batch/"environment.json",[&](auto& o){o<<env.dump(2)<<"\n";});
+        save(batch/"walls.csv",[&](auto& o){
+            o<<"point,face,x,y,nx,ny,length\n";
+            size_t k=f.x.size();
+            for(auto& w:f.walls)o<<k++<<','<<w.face<<','<<w.x<<','<<w.y<<','<<w.nx<<','<<w.ny<<','<<w.length<<"\n";
+        });
+        write_vtp(batch/"initial.vtp",c,nullptr);
+    }
+    double area=0;
+    for(size_t i=0;i<f.x.size();++i){
+        area+=f.area[i];
+        if(f.id[i]!=i||!(f.area[i]>0)||!std::isfinite(f.x[i]+f.y[i]+f.u[i]+f.v[i]))
+            throw Error(4,"invalid seed");
+    }
+    summary["area_m2"]=area;
+    if(!args.init){
+        Result r=project(c,args.dump);
+        auto rep=r.report;
+        summary.update({{"unknowns",r.ptr.size()-1},{"nnz",r.ptr.back()},{"iterations",rep.iterations},
+            {"restarts",rep.restarts},{"initial_residual",rep.initial},{"true_residual",rep.residual},
+            {"tolerance",rep.tolerance},{"expanded_rows",r.expanded}});
+        if(!args.check){
+            write_data(batch,c,r,args.dump);
+            write_vtp(batch/"step_000001.vtp",c,&r);
+        }
+        if(c.name=="hydrostatic"){
+            double top=*std::max_element(r.yp.begin(),r.yp.end()),dp=0,acc=0;
+            for(size_t i=0;i<r.x.size();++i){
+                dp=std::max(dp,std::abs(r.pressure[i]-c.rho*(-c.gy)*(top-r.yp[i]))/c.scale);
+                acc=std::max(acc,std::hypot(r.u[i],r.v[i])/(-c.gy*c.dt));
+            }
+            summary["max_discrete_pressure_error"]=dp;
+            summary["max_acceleration_over_g"]=acc;
+            summary["physical_head_bias_pa"]=.5*c.h*c.rho*(-c.gy);
+            if(args.check&&(dp>=1e-6||acc>=1e-6))throw Error(6,"hydrostatic regression");
+        }else{
+            if(f.x.size()%2==0 && args.check)throw Error(2,"center test requires odd point count");
+            if(f.x.size()%2==1){
+                double p=r.pressure[f.x.size()/2]/c.scale;
+                summary["center_pressure_scaled"]=p;
+                if(args.check&&std::abs(p/(-.147342706563)-1)>.001)
+                    throw Error(6,"square center pressure regression");
+            }
+        }
+    }
+    if(!args.check)save(batch/"summary.json",[&](auto& o){o<<summary.dump(2)<<"\n";});
+    std::cout<<summary.dump(2)<<"\n";
+    if(!args.check)std::cout<<"Output: "<<batch<<"\n";
+    return 0;
+}
+}
+int main(int argc,char** argv){
+    fs::path batch;
+    try{return ls::execute(ls::parse(argc,argv),batch);}
+    catch(const std::exception& e){
+        auto err=dynamic_cast<const ls::Error*>(&e);
+        int code=err?err->code:(dynamic_cast<const std::system_error*>(&e)?7:2);
+        std::cerr<<"lsmps: "<<e.what()<<"\n";
+        if(!batch.empty()){
+            std::ofstream out(batch/"failure.json");
+            out<<ls::J{{"code",code},{"message",e.what()}}.dump(2)<<"\n";
+        }
+        return code;
+    }
+}

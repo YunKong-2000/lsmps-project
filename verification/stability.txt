@@ -1,0 +1,41 @@
+A  counts FP/FN | PND<0.90 | ARC | ARC+wall | PND gate then ARC+wall
+tank                      72/0     68/0      0/0      0/0  
+tank jitter 0.1           76/0     68/0      0/0      0/0  
+tank jitter 0.2           95/0     67/1      0/1      0/1  
+tank jitter 0.3          103/0     61/2      0/2      0/2  
+square 17 degrees          4/0      0/0      0/0      0/0  
+square compressed          0/36     0/0      0/0      0/36 
+two blocks gap 1.2         4/40     0/44     0/44     0/44 
+two blocks gap 1.6         8/0      0/44     0/44     0/44 
+two blocks gap 2.1         8/0      0/0      0/0      0/0  
+B  ARC sensitivity: 20 seeds each | R | jitter 0.2 FP/FN | jitter 0.3 FP/FN
+0.85 0/0 37/16
+0.95 0/7 0/31
+1.00 0/11 0/44
+1.10 0/25 0/71
+1.20 0/35 0/99
+B2 seeds 20..39 | jitter | R=.95 | R=.85 | dual radius + stencil (FP/FN) | flagged misses in dual
+0.2 0/14 0/2 0/11 1
+0.3 0/45 29/29 0/38 3
+C  fixed 32² | max pressure error vs top-center reference | max acceleration/g | residual infinity norm
+correct           4.6407e-14 8.0380e-14 1.5960e-12
+false bottom      9.6875e-01 3.5514e+00 9.4664e-13
+false sublayer    3.1250e-02 8.7528e-01 1.4284e-12
+miss one          5.4734e-14 9.1271e-14 1.2243e-12
+miss three        5.9397e-14 1.0392e-13 1.0931e-12
+C2 amplified velocity perturbation after 1..5 frozen projections
+correct           0.7347 0.66992 0.63358 0.60856 0.58955
+miss one          4.558 18.479 70.891 268.27 1011.7
+miss three        5.4702 61.729 1083.3 18441 3.1284e+05
+D  unmodified fluid stencil at three locations | |b| c R Lratio
+center    0.0000 3.6694 0.0000 1.0000
+top-1     0.4580 4.3389 0.0483 1.0000
+top       3.2503 -0.3224 nan -0.0273
+E  fixed labels, 200 shifts | min wall distance | min pair distance | top mean change | raw crossings
+off                0.32425 0.68134 0.00000 0
+raw                -0.34777 0.91732 0.58270 34
+wall+top           0.32425 0.83257 0.00000 0
+wall+two layers    0.32425 0.68885 0.00000 0
+F  gap between wall samples | cases | crosses | missed by endpoint disks | segment hits
+dx=0.0 1400 1000 100 1000
+dx=0.3 1400 1000 68 1000

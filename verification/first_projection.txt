@@ -1,0 +1,8 @@
+Analytic center pressure at t=0: -0.147342706563
+N   geometry    rows     nnz  mean(div/dt)    p_center     err(%)  iter  rms_residual
+ 51 old          2401   66137   0.00000000    0.000000000  100.00000     0 5.245e-18
+ 25 predicted     529   13721   1.99996528   -0.147507179    0.11163    13 6.467e-13
+ 51 predicted    2401   66137   1.99999200   -0.147369020    0.01786    27 3.896e-13
+101 predicted    9801  277137   1.99999800   -0.147347802    0.00346    57 7.547e-13
+Still water 32x32: max_dp_discrete=5.1598e-12 max_accel/g=5.1463e-11 relative_residual=1.3061e-10
+Still water 64x64: max_dp_discrete=2.4393e-10 max_accel/g=1.3878e-09 relative_residual=6.7862e-10

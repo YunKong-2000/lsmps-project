@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "spatial": {
+    "support_over_dp": 3.1,
+    "retry_support_over_dp": 3.8,
+    "arc_bins": 32,
+    "arc_run": 3,
+    "arc_radii_over_dp": [0.95, 0.85],
+    "bias_warning": 2.0,
+    "lap_ratio_warning": 0.25
+  },
+  "time": {
+    "cfl": 0.15,
+    "viscous_factor": 0.10,
+    "acceleration_factor": 0.20,
+    "max_growth": 1.1,
+    "max_retries": 4
+  },
+  "ppe": {
+    "rtol": 1e-9,
+    "atol_scaled_rms": 1e-12,
+    "max_iterations": 1500,
+    "recompute_every": 25
+  },
+  "shift": {
+    "mode": "off",
+    "lambda": 0.005,
+    "limit_over_dp": 0.01
+  },
+  "output": {
+    "stats_every_steps": 1,
+    "flush_every_steps": 10,
+    "field_period_s": 0.0
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "case": "rotating_square",
+  "dp_m": 0.01,
+  "rho_kg_m3": 1000.0,
+  "nu_m2_s": 0.0,
+  "gravity_m_s2": [0.0, 0.0],
+  "geometry": {"side_m": 1.0, "omega_rad_s": 1.0},
+  "wall": "none",
+  "dt_max_s": 0.001,
+  "end_s": 3.0,
+  "shift": {"mode": "zoned"}
+}

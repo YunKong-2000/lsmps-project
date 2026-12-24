@@ -1,0 +1,9 @@
+SciPy 1.13.1, hydrostatic 2D, FP64, cold start, SuperLU COLAMD and Jacobi-BiCGSTAB
+  n    rows   nnz(A)  nnz(L+U)*  ratio     asym  iter   true_relres   max_diff
+ 16     240     5880      17452   2.97  0.04120    19 3.434e-10 2.629e-11
+ 32     992    26536     149340   5.63  0.02709    41 1.306e-10 5.192e-12
+ 64    4032   112392     987666   8.79  0.01847    81 6.786e-10 2.442e-10
+128   16256   462280    7626596  16.50  0.01283   157 9.788e-10 3.676e-10
+* Count nnz(L) + nnz(U), diagonal counted in each factor. asym=||A-A.T||_F/||A||_F.
+2D regular interior, support=3.1h: 29 entries/row, 352,000,004 CSR bytes per million unknowns (FP64, int32)
+3D regular interior, support=3.1h: 123 entries/row, 1,480,000,004 CSR bytes per million unknowns (FP64, int32)
