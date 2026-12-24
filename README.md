@@ -1,8 +1,10 @@
 # LSMPS 二维不可压缩自由面求解器
 
-**二维多步研究版** · [溃坝失稳与冲击验证](IMPACT.md) · [自由面与精度复核](VALIDATION.md) · [多步求解与验收](TRANSIENT.md) · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
+**二维多步研究版** · [投影失配与校正试验](PROJECTION.md) · [溃坝失稳与冲击验证](IMPACT.md) · [自由面与精度复核](VALIDATION.md) · [多步求解与验收](TRANSIENT.md) · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
 
 本版提供单张 NVIDIA GPU 上的 FP64 压力投影。支持六个多步工况，保留静水和旋转方块的已知标签单步回归路径。预条件 BiCGSTAB 调用 cuSPARSE 和 cuBLAS。AMGX 预留接口，尚未链接。首版不依赖服务器联网安装第三方头文件。
+
+多步溃坝默认使用实验性 `--projection compatible`，保留原压力方程并追加速度约束校正。用 `--projection standard` 重现无滤波失稳，另加 `--pair-viscosity 1.1` 只开人工耗散作对照。三个设置均关闭速度滤波、体积反馈和压力过渡。新校正尚未通过冲击压力和体积精度验收。
 
 溃坝和旋转方块默认采用近距排斥移位和扩半径复核。使用 `--shift zoned --surface legacy` 可恢复旧版组合。用 `--accuracy` 运行规则点与扰动点的制造解测试。用于非稳态通道、长时扰动静水和大幅激励的参数见 [cases/stress](cases/stress/)。
 
@@ -42,7 +44,7 @@ ctest --test-dir build/cuda122 --output-on-failure
 ```
 
 - 六个 JSON 输入均可使用 `--init-only`，生成粒子和单层壁点。使用 `--steps N`（N>1）、`--end T` 或 `--dynamic` 进入动态求解。小规模算例均可运行，溃坝冲击载荷和剧烈变形下的面积保持仍待验证。
-- 读取 `cases/defaults.json` 和指定算例。可用 `--case-dir`、`--dp`、`--dt-max` 覆盖输入目录、粒距和步长上限。多步模式下可用 `--shift off`、`--shift zoned` 及 `--filter F` 对照稳定化选项。
+- 读取 `cases/defaults.json` 和指定算例。可用 `--case-dir`、`--dp`、`--dt-max` 覆盖输入目录、粒距和步长上限。多步模式下可用 `--shift off`、`--shift zoned` 及其他工况的 `--filter F` 对照稳定化选项。
 - 输出放在 `--output`、环境变量 `LSMPS_OUTPUT_DIR` 或自动生成的结果目录下的 `m0m2/`（单步回归）或 `dynamic/`（多步），已有同名批次会拒绝覆盖。`--check` 只在终端输出验收结果。`--self-test` 检查网格、算子与非对称线性求解。
 - `projection.csv` 中的 p_pa 作用于预测坐标 x_star、y_star，校正位置和速度另列。VTP 给出初态与校正态。指定 `--dump-ppe` 时，额外输出从 1 开始编号的 Matrix Market 矩阵和按压力尺度归一化的右端。CSV 中 row 从 0 开始，−1 表示已知表压点。
 - 验证批次可用 `python3 verification/check_projection.py --dump 路径/m0m2` 复查。本脚本针对默认单位槽和单位方块，需要完整的矩阵、邻域、CSV 与 VTP 文件。
