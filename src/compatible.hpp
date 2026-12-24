@@ -70,6 +70,10 @@ struct ConstraintData {
     int skipped=0;
     ConstraintData(Stencil st,int edges,const int* surface,const int* retry,double weight,bool freeRows):
         ax(edges),ay(edges),cx(st.q.total),cy(st.q.total),rev(edges){
+        assemble(st,surface,retry,weight,freeRows);
+    }
+    // NVCC extended lambdas must be enclosed by an addressable function.
+    void assemble(Stencil st,const int* surface,const int* retry,double weight,bool freeRows){
         int n=st.q.fluid,nt=st.q.total;
         auto x=ax.p,y=ay.p,dx=cx.p,dy=cy.p;
         auto revIndex=rev.p;
