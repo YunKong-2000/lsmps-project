@@ -35,6 +35,10 @@ exe=build/mac/lsmps_reference
 
 新增模式、保护计数与定量误差见[算法对照报告](VALIDATION.md)。impact_limiter 可在 spatial 中显式开启或关闭，默认仅溃坝开启。开启时会更改默认滤波强度、表面梯度阶数与壁迹限制，勿将两种模式的结果视为同一离散。
 
+## 溃坝诊断
+
+[失稳复盘和重放方法](IMPACT.md) 给出了 `--trace-ids`、`--trace-steps` 和两组对照命令。新增的 `--pair-viscosity`、`--volume-gain`、`--reentry` 默认均为 0，适用于启用 impact_limiter 的溃坝。关掉 `--filter` 不会关掉另行指定的配对人工耗散。低滤波实验组合仍有壁面人工冲量偏大和压力步长敏感的问题。
+
 ## 实现与适用范围
 
 1. [投影流程](src/engine.hpp) 在旧点云计算显式黏性，对预测位置建邻域，预测速度沿壁面法向提供通量。使用单卡 FP64 运算组装压力系统。复用 cuBLAS 和 cuSPARSE 句柄，每步更新 CSR 和矩阵描述符。按粒子 ID 延续上一步压力作为初猜，新粒子用近邻压力。

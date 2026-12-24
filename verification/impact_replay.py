@@ -86,7 +86,7 @@ def replay(folder, step):
     def div(v):
         ve=extend(v)
         return (dx@ve[:,0]+dy@ve[:,1])/h
-    def project(mask,field):
+    def project(mask,field,quadratic_surface=False):
         active=~mask
         mat=-L[:,:n][active][:,active]
         lu=splu(mat.tocsc())
@@ -97,7 +97,8 @@ def replay(folder, step):
             p[active]=lu.solve(rhs[active])
             vals=np.r_[p,q]
             grad=np.c_[gx@vals,gy@vals]
-            grad[mask]=np.c_[sx@vals,sy@vals][mask]
+            if not quadratic_surface:
+                grad[mask]=np.c_[sx@vals,sy@vals][mask]
             return p,v-dt/(rho*h)*grad
         p,y=apply(field)
         return p,y,apply
@@ -114,7 +115,14 @@ def replay(folder, step):
     report=dict(step=step,time=t['t'],p_diff_max=error,div_peak_id=target,
                 div_before=div(u)[target],div_after=resid[target],p=p[target],
                 peak_div=np.max(abs(resid[~mask])))
-    # Hold the same *predictor positions*, vary only the active rows.
+    # Same pressure, different boundary velocity gradient. This is a local
+    # sensitivity test; it makes no prediction about a subsequent moving step.
+    p_alt,v_alt,_=project(mask,u,quadratic_surface=True)
+    np.testing.assert_allclose(p_alt,p)
+    report.update(quadratic_surface_peak=np.max(abs(div(v_alt)[~mask])),
+                  quadratic_surface_at_target=div(v_alt)[target])
+    # Same predictor and velocities; switching labels changes both the
+    # pressure rows and the choice of pressure gradient on those particles.
     oldmask=prior['surface']>0
     if np.any(mask!=oldmask):
         p2,y2,_=project(oldmask,u)
