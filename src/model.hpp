@@ -36,6 +36,8 @@ struct Settings {
     double filter=.1,confirmRadius=1.25,repulsion=.25;
     bool confirm=false,regular=false;
     double mode0=0,modeNow=0,modeNext=0;
+    double viscosityPair=0,volumeGain=0;
+    bool trace=false;
     bool rough=false;
     bool dynamic=false,shift=false,slip=false,channel=false,openTank=false;
 };
@@ -67,6 +69,8 @@ struct Result {
     Vec xp,yp,up,vp,pressure,u,v,x,y,div,divAfter;
     Ind row,ptr,col,offset,neighbor;
     Vec val,rhs;
+    Vec wx,wy,beta,wallDV,projectU,projectV,bulk;
+    double pairDE=0;
     Report report;
     int expanded=0,risks=0,lowOrder=0,contacts=0;
     double shiftMax=0,shiftEnergy=0,impulse=0,minGap=0,shiftMomentum=0;

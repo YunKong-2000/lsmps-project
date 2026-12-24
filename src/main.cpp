@@ -16,10 +16,10 @@ struct Args {
     fs::path out;
     bool init=false,dump=false,check=false,tests=false;
     double dp=0,dt=0,end=0,period=-1;
-    double filter=-1;
+    double filter=-1,pair=0,gain=0;
     int steps=0;
     bool dynamic=false,mms=false;
-    std::string shift,surface;
+    std::string shift,surface,traceIds,traceSteps;
 };
 Args parse(int argc,char** argv){
     Args args;
@@ -45,11 +45,20 @@ Args parse(int argc,char** argv){
         else if(flag=="--dump-ppe")args.dump=true;
         else if(flag=="--dp")args.dp=positive();
         else if(flag=="--dt-max")args.dt=positive();
+        else if(flag=="--pair-viscosity"||flag=="--volume-gain"){
+            auto s=value();size_t pos;double v=std::stod(s,&pos);
+            bool pair=flag=="--pair-viscosity";
+            if(pos!=s.size()||!(v>=0&&v<=(pair?4.:.25)))throw Error(2,"invalid "+flag);
+            (pair?args.pair:args.gain)=v;
+            args.dynamic=true;
+        }
         else if(flag=="--filter"){
             auto s=value();size_t pos;args.filter=std::stod(s,&pos);
             if(pos!=s.size() || !(args.filter>=0&&args.filter<=1))throw Error(2,"filter must be in [0,1]");
             args.dynamic=true;
         }
+        else if(flag=="--trace-ids"){args.traceIds=value();args.dynamic=true;}
+        else if(flag=="--trace-steps"){args.traceSteps=value();args.dynamic=true;}
         else if(flag=="--dynamic")args.dynamic=true;
         else if(flag=="--end")args.end=positive();
         else if(flag=="--field-period")args.period=positive();
@@ -121,6 +130,7 @@ void write_data(const fs::path& root,const Case& c,const Result& r,bool dump){
     });
 }
 }
+#include "trace.hpp"
 #include "evolve.hpp"
 namespace ls {
 int execute(const Args& args,fs::path& batch){

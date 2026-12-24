@@ -58,7 +58,23 @@ inline void test_cloud(bool perturb,bool barrier,bool tank=false){
            std::abs(sl-2*(d==3||d==5))>1e-9)throw Error(4,"polynomial error");
     }
 }
+// An isolated pair must not acquire net impulse or angular momentum.
+// A rigid translation and relative transverse velocity are both in the null space.
+inline void test_pair(){
+    D x(Vec{0.,.7}),y(Vec{0.,0.}),u(Vec{3.,-1.}),v(Vec{1.,2.});
+    I ptr(Ind{0,1,2}),idx(Ind{1,0});
+    Points q{2,2,x.p,y.p,nullptr,0};
+    Stencil st{q,nullptr,ptr.p,idx.p,1,3.1,3.8};
+    double loss=dissipate(st,u.p,v.p,1.5,.1,1.7,1000.);
+    auto a=u.host(),b=v.host();
+    if(!(loss<0 && std::abs(a[0]+a[1]-2)<1.e-12 && b[0]==1. && b[1]==2.))
+        throw Error(6,"pair impulse or dissipation regression");
+    D t(Vec{3.,3.});
+    if(dissipate(st,t.p,v.p,1.5,.1,1.7,1000.)!=0.)
+        throw Error(6,"pair dissipation on rigid motion");
+}
 void self_test(){
+    test_pair();
     test_cloud(false,false);
     test_cloud(true,false);
     test_cloud(true,true);

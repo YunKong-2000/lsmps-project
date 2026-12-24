@@ -130,6 +130,10 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     auto& z=c.cfg;auto& f=c.cloud;
     z.dynamic=true;
     z.filter=args.filter>=0?args.filter:(z.rough?.25:z.channel?0:.08);
+    if((args.pair||args.gain)&&!z.rough)throw Error(2,"impact stabilization requires impact_limiter");
+    if((args.pair||args.gain)&&c.name!="dam_break")throw Error(2,"impact options require dam_break");
+    z.viscosityPair=args.pair;z.volumeGain=args.gain;
+    if(z.volumeGain>0 && c.expanded<2.1)throw Error(2,"volume source requires at least 2.1h search support");
     if(!args.surface.empty())z.confirm=args.surface=="verified";
     if(!args.shift.empty()){
         z.shift=args.shift!="off"; z.regular=args.shift=="regular";
@@ -140,6 +144,11 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(args.period>=0)z.period=args.period;
     if(args.dump)throw Error(2,"--dump-ppe is for a fixed single projection");
     if(!path.empty()){
+        save(path/"stabilization.json",[&](auto& o){
+            o<<J{{"filter",z.filter},{"pair_viscosity",z.viscosityPair},
+                 {"volume_gain",z.volumeGain},{"impact_limiter",z.rough},
+                 {"trace_ids",args.traceIds},{"trace_steps",args.traceSteps}}.dump(2)<<"\n";
+        });
         auto active=J::parse(c.json);
         active["end_s"]=z.end;
         active["shift"]["mode"]=z.regular?"regular":z.shift?"zoned":"off";
@@ -153,6 +162,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     double time=0,initialAx=c.gx,dtPrev=c.dt,acc=std::hypot(c.gx,c.gy),nextField=z.period;
     long long rescue=0,ballistic=0,linear=0,limited=0,discarded=0;
     int accepted=0,retries=0,contacts=0,changed=0,totalIterations=0,peakRisk=0;
+    double dissipated=0;
     double peakSpeed=0,minGap=1.e300,maxShift=0,maxPressureError=0,peakImpulse=0;
     double peakVelError=0,peakDropError=0,totalImpulse=0,minPressure=1e300;
     double maxDischargeError=0;
@@ -166,13 +176,15 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(!path.empty()){
         for(auto* o:{&stats,&probe,&attempts}){o->exceptions(std::ios::badbit|std::ios::failbit);*o<<std::setprecision(17);}
         stats.open(path/"steps.csv");probe.open(path/"probes.csv");attempts.open(path/"attempts.csv");
-        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected\n";
+        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected,pair_delta_E,bulk_source_rms\n";
         probe<<"t,quantity,position,value,wet\n";
         attempts<<"step,t,dt,attempt,status,reason\n";
         fs::create_directories(path/"fields");
         fs::create_directories(path/"pressure");
         particles.append(0,"initial.vtp");
     }
+    ParticleTrace trace(path,args,c);
+    z.trace=trace.enabled;
     auto solver=make_native();
     while(accepted<limit && time<z.end){
         auto tic=std::chrono::steady_clock::now();
@@ -205,6 +217,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                 if(!(dt>1.e-5*std::min(z.dtMax,z.end) && time+dt>time))throw Error(6,"time step collapsed");
                 r=project(c,false,solver.get());
                 redistribute(c,r);
+                trace.record(accepted+1,retry,time,c,r);
                 measure(c,r);
                 energy=div0=div1=umax=newAcc=0;front=r.x[0];flips=surface=0;
                 pmin=pmax=r.pressure[0];
@@ -287,6 +300,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                 });
             }
         }
+        dissipated-=r.pairDE;
         int guarded=0,first=0,free=0,graph=0,removedTags=0;
         for(size_t i=0;i<n;++i){
             guarded+=r.guard[i];first+=r.order[i]==1;free+=r.order[i]==2;graph+=r.order[i]==3;
@@ -307,7 +321,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                      <<r.report.tolerance<<','<<std::sqrt(div0/m)<<','<<std::sqrt(div1/m)<<','<<pmin<<','<<pmax<<','
                      <<umax<<','<<energy<<','<<front<<','<<r.minGap<<','<<r.contacts<<','<<r.impulse<<','
                      <<r.shiftMax<<','<<r.shiftEnergy<<','<<r.shiftMomentum<<','<<ports.in<<','<<ports.out<<','
-                     <<ports.target<<','<<ports.target-ports.in*c.h*c.h<<','<<1000*seconds<<','<<centerP<<','<<angular<<','<<velError<<','<<dropError<<','<<slotErr<<','<<guarded<<','<<first<<','<<free<<','<<graph<<','<<removedTags<<'\n';
+                     <<ports.target<<','<<ports.target-ports.in*c.h*c.h<<','<<1000*seconds<<','<<centerP<<','<<angular<<','<<velError<<','<<dropError<<','<<slotErr<<','<<guarded<<','<<first<<','<<free<<','<<graph<<','<<removedTags<<','<<r.pairDE<<','<<std::sqrt(std::inner_product(r.bulk.begin(),r.bulk.end(),r.bulk.begin(),0.)/n)<<'\n';
             }
             if(accepted%z.flush==0||last){stats.flush();probe.flush();}
             if(scheduled){
@@ -328,6 +342,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         {"contacts",contacts},{"min_wall_gap_m",minGap},{"peak_contact_impulse",peakImpulse},
         {"surface_changes",changed},{"max_risk",peakRisk},{"total_iterations",totalIterations},
         {"elapsed_s",std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()}});
+    summary.update({{"pair_viscosity",z.viscosityPair},{"volume_gain",z.volumeGain},{"pair_energy_loss",dissipated}});
     summary.update({{"filter",z.filter},{"dt_last_s",c.dt},{"min_pressure_pa",minPressure},
                     {"total_contact_impulse",totalImpulse},{"step_limit",args.steps}});
     if(z.channel){

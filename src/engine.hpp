@@ -1,5 +1,5 @@
 #pragma once
-#include "dynamic.hpp"
+#include "impact.hpp"
 #include "bicgstab.hpp"
 #include <iomanip>
 
@@ -114,6 +114,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     if(z.dynamic){wet_samples(st,wet.p);st.wet=wet.p;}
     else if(nw)st.wetHeight=*std::max_element(f.y.begin(),f.y.end())+.5*h;
     if(z.dynamic) regularize(st,u,v,z);
+    double pairDE=dissipate(st,u,v,z.viscosityPair,dt,std::sqrt(P/rho),rho);
     traces(st,u,v,z.channel,z.rough);
     I prior(f.surface),surface(f.surface),active(n),row(n+1),flags(n),retry(n),danger(n),fallback(n);
     Buffer<unsigned> open(n);
@@ -209,6 +210,9 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         valid[i]=1-mask[i];
     });
     check_status(flags,"local fit");
+    D bulk(n);
+    bulk_source(st,mask,bulk.p,z.volumeGain,std::sqrt(P/rho));
+    auto correction=bulk.p;
     int m=offsets(active,row);
     if(m==n&&!z.channel)throw Error(4,"unanchored pressure domain");
     I counts(m),ptr(m+1);
@@ -250,7 +254,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     each(n,LS_FOR(int i){
         if(mask[i])return;
         int r=rows[i],k0=rp[r],pos=k0+1;
-        double diagonal=0,source=-h*h*rho/dt*d[i];
+        double diagonal=0,source=-h*h*rho/dt*(d[i]-correction[i]);
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
             if(j>=n){
@@ -323,6 +327,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     for(int i=0;i<n;++i)if(contact[i]>0){
         out.contacts++;out.impulse+=c.rho*f.area[i]*contact[i];
     }
+    out.pairDE=pairDE;out.bulk=bulk.host();
     out.surface=surface.host();
     out.normalFlux=flux.host();
     out.bias=bias.host();out.ratio=ratio.host();out.arcs=open.host();out.risk=danger.host();
@@ -332,6 +337,11 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     out.row=row.host();out.row.resize(n);
     for(int i=0;i<n;++i) if(out.surface[i])out.row[i]=-1;
     out.ptr=ptr.host();
+    if(z.trace){
+        out.wx=gx.host();out.wy=gy.host();out.beta=lap.host();
+        out.wallDV=contact;out.projectU=out.u;out.projectV=out.v;
+        out.offset=adj.offset.host();out.neighbor=adj.index.host();
+    }
     if(dump){
         out.val=val.host();out.col=column.host();out.rhs=rhs.host();
         out.offset=adj.offset.host();out.neighbor=adj.index.host();
