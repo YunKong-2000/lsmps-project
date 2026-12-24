@@ -36,7 +36,7 @@ struct Settings {
     double filter=.1,confirmRadius=1.25,repulsion=.25;
     bool confirm=false,regular=false;
     double mode0=0,modeNow=0,modeNext=0;
-    double viscosityPair=0,volumeGain=0;
+    double viscosityPair=0,volumeGain=0,reentry=0;
     bool trace=false;
     bool rough=false;
     bool dynamic=false,shift=false,slip=false,channel=false,openTank=false;

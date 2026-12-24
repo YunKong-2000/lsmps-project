@@ -271,6 +271,10 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
             diagonal=1;
         }
         if(pos!=rp[r+1] || !(diagonal>0)){fail[i]=3;return;}
+        // One step of diagonal penalization towards the previous known
+        // atmospheric pressure. Apply only on surface -> interior transitions.
+        // This changes the equation, not just the linear solver initial guess.
+        if(z.reentry>0 && oldMask[i])diagonal*=1+z.reentry;
         col[k0]=r;a[k0]=diagonal;
         b[r]=source/P;p[r]=guess?guess[i]/P:0;
         for(int k=k0+1;k<pos;++k){

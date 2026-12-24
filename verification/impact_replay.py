@@ -118,9 +118,20 @@ def replay(folder, step):
     oldmask=prior['surface']>0
     if np.any(mask!=oldmask):
         p2,y2,_=project(oldmask,u)
+        common=~mask & ~oldmask
         report.update(flip_ids=' '.join(str(i) for i in np.flatnonzero(mask!=oldmask)),
                       held_peak_div=np.max(abs(div(y2)[~oldmask])),held_p=p2[target],
                       held_pmin=p2.min(),peak_du=np.linalg.norm(corrected-y2,axis=1).max())
+        report.update(common_peak=np.max(abs(resid[common])),
+                      held_common_peak=np.max(abs(div(y2)[common])),
+                      common_rms=np.mean(resid[common]**2)**.5,
+                      held_common_rms=np.mean(div(y2)[common]**2)**.5)
+        for idx in np.flatnonzero(mask!=oldmask):
+            mixed=mask.copy()
+            mixed[idx]=oldmask[idx]
+            p3,y3,_=project(mixed,u)
+            report[f'hold_{idx}_common_rms']=np.mean(div(y3)[common]**2)**.5
+            report[f'hold_{idx}_pmin']=p3.min()
     # Finite-horizon, frozen-cloud tangent response around u*. No advection.
     # Each application recenters the perturbation at the same background.
     for i in (46,94,143):

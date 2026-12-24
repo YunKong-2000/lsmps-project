@@ -16,7 +16,7 @@ struct Args {
     fs::path out;
     bool init=false,dump=false,check=false,tests=false;
     double dp=0,dt=0,end=0,period=-1;
-    double filter=-1,pair=0,gain=0;
+    double filter=-1,pair=0,gain=0,reentry=0;
     int steps=0;
     bool dynamic=false,mms=false;
     std::string shift,surface,traceIds,traceSteps;
@@ -45,11 +45,11 @@ Args parse(int argc,char** argv){
         else if(flag=="--dump-ppe")args.dump=true;
         else if(flag=="--dp")args.dp=positive();
         else if(flag=="--dt-max")args.dt=positive();
-        else if(flag=="--pair-viscosity"||flag=="--volume-gain"){
+        else if(flag=="--pair-viscosity"||flag=="--volume-gain"||flag=="--reentry"){
             auto s=value();size_t pos;double v=std::stod(s,&pos);
-            bool pair=flag=="--pair-viscosity";
-            if(pos!=s.size()||!(v>=0&&v<=(pair?4.:.25)))throw Error(2,"invalid "+flag);
-            (pair?args.pair:args.gain)=v;
+            bool pair=flag=="--pair-viscosity",reentry=flag=="--reentry";
+            if(pos!=s.size()||!(v>=0&&v<=(pair?4.:reentry?2.:.25)))throw Error(2,"invalid "+flag);
+            (pair?args.pair:reentry?args.reentry:args.gain)=v;
             args.dynamic=true;
         }
         else if(flag=="--filter"){
