@@ -83,6 +83,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     auto adj=neighbors(q,cells);
     auto off=adj.offset.p,idx=adj.index.p;
     Stencil st{q,wall,off,idx,h,c.support,c.expanded};
+    if(nw) st.wetHeight=*std::max_element(f.y.begin(),f.y.end())+.5*h;
     traces(st,u,v);
     I surface(f.surface),active(n),row(n+1),flags(n),retry(n);
     auto mask=surface.p,valid=active.p,rows=row.p,fail=flags.p,again=retry.p;
