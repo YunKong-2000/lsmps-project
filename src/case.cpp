@@ -75,7 +75,7 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     const auto& a=j.at("gravity_m_s2");
     require(a.is_array() && a.size()==2 && a[0].is_number() && a[1].is_number(),"gravity");
     c.gx=a[0]; c.gy=a[1];
-    require((!square&&!hydro)||nu==0,"M2 only supports inviscid square and hydrostatic");
+    require(!square||nu==0,"rotating square requires zero viscosity");
     require(c.gx==0 && ((square||channel)? c.gy==0:c.gy<0),"incompatible gravity");
     c.support=number(sp,"support_over_dp"); c.expanded=number(sp,"retry_support_over_dp");
     require(c.support>=2 && c.expanded>=c.support && c.expanded<=8,"support radius");
@@ -134,7 +134,14 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     };
     if(!square){
         face({0,0,w,0},0,-1);
-        if(channel) face({0,height,w,height},0,1);
+        if(channel){
+            face({0,height,w,height},0,1);
+            for(int k=0;k<ny;++k){
+                double y=(k+.5)*c.h;
+                f.walls.push_back({0,y,-1,0,c.h,2,1});
+                f.walls.push_back({w,y,1,0,c.h,3,2});
+            }
+        }
         else {face({0,0,0,height},-1,0); face({w,0,w,height},1,0);}
     }
     c.dt=std::min(number(j,"dt_max_s"),number(j,"end_s"));
@@ -142,6 +149,45 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     if(nu>0) c.dt=std::min(c.dt,number(time,"viscous_factor")*c.h*c.h/nu);
     if(std::hypot(c.gx,c.gy)>0) c.dt=std::min(c.dt,number(time,"acceleration_factor")*
                                                std::sqrt(c.h/std::hypot(c.gx,c.gy)));
+    auto& z=c.cfg;
+    z.end=number(j,"end_s"); z.dtMax=number(j,"dt_max_s");
+    z.cfl=number(time,"cfl"); z.visc=number(time,"viscous_factor");
+    z.accel=number(time,"acceleration_factor"); z.growth=number(time,"max_growth");
+    require(z.growth>=1 && z.cfl<=.5,"invalid growth or CFL");
+    require(time.at("max_retries").is_number_integer() && time.at("max_retries")>=0 &&
+            time.at("max_retries")<=12,"bad retry count");
+    z.retries=time.at("max_retries");
+    z.nu=nu; z.width=w; z.height=height; z.depth=H; z.channel=channel; z.inlet=U;
+    z.slip=j.at("wall")=="slip"; z.openTank=!square&&!channel;
+    if(channel) z.outlet=g.at("outlet_pa");
+    if(tank) {
+        z.amplitude=g.at("displacement_m");
+        z.omega=number(g,"omega_ratio")*std::sqrt(-c.gy*pi/w*std::tanh(pi*H/w));
+    }
+    if(dam) {
+        c.probeDiameter=number(g,"probe_diameter_m");
+        c.probes=g.at("probe_y_m").get<Vec>();
+    }
+    if(g.contains("gauge_x_m"))c.gauges=g.at("gauge_x_m").get<Vec>();
+    if(channel)c.gauges=g.at("section_x_m").get<Vec>();
+    require(sp.at("arc_bins")==32 && sp.at("arc_run").is_number_integer() &&
+            sp.at("arc_run")>0 && sp.at("arc_run")<=32,"invalid ARC discretization");
+    z.run=sp.at("arc_run");
+    auto radii=sp.at("arc_radii_over_dp").get<Vec>();
+    require(radii.size()==2 && radii[0]>radii[1] && radii[1]>0 && 2*radii[0]<=c.support,"invalid ARC radii");
+    z.strong=radii[0]; z.weak=radii[1];
+    z.bias=number(sp,"bias_warning"); z.ratio=number(sp,"lap_ratio_warning");
+    const auto& shift=j.at("shift");
+    require(shift.at("mode")=="off" || shift.at("mode")=="zoned","invalid shift mode");
+    z.shift=shift.at("mode")=="zoned";
+    z.lambda=number(shift,"lambda",false); z.cap=number(shift,"limit_over_dp");
+    require(z.lambda>=0 && z.cap<=.2,"invalid shift controls");
+    auto output=j.at("output");
+    z.period=number(output,"field_period_s",false);
+    require(z.period>=0,"negative field period");
+    for(auto k:{"stats_every_steps","flush_every_steps"})
+        require(output.at(k).is_number_integer() && number(output,k)<1e8,"bad output cadence");
+    z.flush=output.at("flush_every_steps"); z.stride=output.at("stats_every_steps");
     c.json=j.dump(2);
     return c;
 }

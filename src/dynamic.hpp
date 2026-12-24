@@ -1,0 +1,366 @@
+#pragma once
+#include "fit.hpp"
+
+namespace ls {
+// Discretize the two probe circles with the same 32 directions. Wall
+// intersection and fluid coverage are applied independently to every bit.
+struct Directions {
+    double x[32],y[32];
+};
+inline Directions directions(double phase=0){
+    Directions d{};
+    for(int k=0;k<32;++k){
+        double a=(k+phase)*6.283185307179586/32;
+        d.x[k]=std::cos(a);d.y[k]=std::sin(a);
+    }
+    return d;
+}
+LS_HD inline unsigned starts(unsigned mask,int run){
+    unsigned ok=mask;
+    for(int r=1;r<run;++r)ok&=(mask>>r)|(mask<<(32-r));
+    return ok;
+}
+LS_HD inline bool crosses(Segment s,double x,double y,double dx,double dy){
+    double ex=s.bx-s.ax,ey=s.by-s.ay,den=dx*ey-dy*ex;
+    if(den==0)return false;
+    double a=s.ax-x,b=s.ay-y,t=(a*ey-b*ex)/den,u=(a*dy-b*dx)/den;
+    return t>0 && t<=1+1.e-12 && u>=-1e-12 && u<=1+1e-12;
+}
+LS_HD inline unsigned exposure(Stencil st,int i,double radius,const Directions& d){
+    auto q=st.q;
+    double R=st.h*radius;
+    unsigned mask=~0u;
+    for(int k=st.off[i];k<st.off[i+1] && mask;++k){
+        int j=st.idx[k]; if(j>=q.fluid)continue;
+        double dx=q.x[j]-q.x[i],dy=q.y[j]-q.y[i],r2=dx*dx+dy*dy;
+        if(r2>4*R*R)continue;
+        for(int a=0;a<32;++a)if(2*R*(dx*d.x[a]+dy*d.y[a])>=r2-1.e-12*R*R) mask&=~(1u<<a);
+    }
+    for(int a=0;a<32;++a)if(mask&(1u<<a)){
+        for(int b=0;b<q.faces;++b)
+            if(crosses(q.segments[b],q.x[i],q.y[i],R*d.x[a],R*d.y[a]))mask&=~(1u<<a);
+    }
+    return mask;
+}
+inline void wet_samples(Stencil st,int* wet){
+    // Distances to the fluid are evaluated locally, including at an advancing toe.
+    each(st.q.total-st.q.fluid,LS_FOR(int s){
+        int i=st.q.fluid+s;
+        bool hit=st.wall[s].kind!=0;
+        for(int k=st.off[i];k<st.off[i+1]&&!hit;++k){
+            int j=st.idx[k];if(j>=st.q.fluid)continue;
+            double dx=st.q.x[i]-st.q.x[j],dy=st.q.y[i]-st.q.y[j];
+            hit=dx*dx+dy*dy<1.15*1.15*st.h*st.h;
+        }
+        wet[s]=hit;
+    });
+}
+LS_HD inline bool linear_gradient(Stencil st,int i,double* wx,double* wy,double* lap){
+    Fit<2> f{};
+    for(int k=st.off[i];k<st.off[i+1];++k){
+        double B[5],w=st.observation(i,st.idx[k],st.expanded,true,B);
+        if(w>0)f.add(B,w);
+    }
+    bool ok=f.factor();
+    double a[2]={1,0},b[2]={0,1};
+    if(ok){f.solve(a);f.solve(b);}
+    for(int k=st.off[i];k<st.off[i+1];++k){
+        double B[5],w=st.observation(i,st.idx[k],st.expanded,true,B);
+        lap[k]=wx[k]=wy[k]=0;
+        if(ok&&w>0){
+            wx[k]=w*(a[0]*B[0]+a[1]*B[1]);wy[k]=w*(b[0]*B[0]+b[1]*B[1]);
+        }
+    }
+    return ok;
+}
+// Last-resort graph diffusion for a non-Dirichlet row whose expanded
+// quadratic stencil has the wrong sign. This is not a quadratic fit.
+// Normalize to reproduce the radial quadratic and compensate the first
+// moment along the local wall normals (exact for a flat hydrostatic bed).
+LS_HD inline bool rescue_row(Stencil st,int i,double* wx,double* wy,double* L){
+    if(!linear_gradient(st,i,wx,wy,L))return false;
+    double sum=0,mx=0,my=0,bx=0,by=0;
+    for(int k=st.off[i];k<st.off[i+1];++k){
+        int j=st.idx[k];
+        double B[5],w=st.observation(i,j,st.expanded,false,B);
+        if(w<=0)continue;
+        L[k]=w;
+        if(j<st.q.fluid){
+            sum+=w*(B[2]+B[4]);mx+=w*B[0];my+=w*B[1];
+        }else{
+            auto wall=st.wall[j-st.q.fluid];
+            bx+=w*wall.nx*wall.nx;by+=w*wall.ny*wall.ny;
+        }
+    }
+    if(sum<1.e-10)return false;
+    for(int k=st.off[i];k<st.off[i+1];++k){
+        int j=st.idx[k];
+        L[k]*=4/sum;
+        if(j>=st.q.fluid){
+            auto wall=st.wall[j-st.q.fluid];
+            L[k]*=-((bx>0?mx*wall.nx/bx:0)+(by>0?my*wall.ny/by:0));
+        }
+    }
+    return true;
+}
+struct Quality {double bias,ratio,diagonal;};
+LS_HD inline Quality quality(Stencil st,int i,double rad,const double* wx,const double* wy,const double* L){
+    double a=0,b=0,c=0,norm=0;
+    for(int k=st.off[i];k<st.off[i+1];++k){
+        int j=st.idx[k];
+        if(j>=st.q.fluid && st.wall[j-st.q.fluid].kind!=2)continue;
+        a+=wx[k]; b+=wy[k]; c+=L[k]; norm+=fabs(L[k]);
+    }
+    return {rad*sqrt(a*a+b*b),norm>0?c/norm:0,c};
+}
+inline Cells bounds(const Vec& x,const Vec& y,const std::vector<Wall>& walls,double size){
+    double lx=x.front(),hx=lx,ly=y.front(),hy=ly;
+    auto add=[&](double a,double b){
+        lx=std::min(lx,a);hx=std::max(hx,a);ly=std::min(ly,b);hy=std::max(hy,b);
+    };
+    for(size_t i=0;i<x.size();++i)add(x[i],y[i]);
+    for(auto w:walls)add(w.x,w.y);
+    double nx=(hx-lx)/size+6,ny=(hy-ly)/size+6;
+    if(!(nx*ny<2147483647))throw Error(4,"invalid bounding box");
+    return {lx-2*size,ly-2*size,size,int(nx),int(ny)};
+}
+// Fluid velocity Taylor coefficients with no-slip values, or normal velocity
+// and homogeneous tangential derivative for an axis-aligned slip wall.
+LS_HD inline bool velocity_fit(Stencil st,int i,double rad,const double* u,const double* v,
+                               Settings z,int comp,double* a){
+    Fit<5> m{};
+    for(int l=0;l<5;++l)a[l]=0;
+    const auto q=st.q;
+    double center=comp?v[i]:u[i];
+    for(int k=st.off[i];k<st.off[i+1];++k){
+        int j=st.idx[k];
+        bool flux=false;
+        double value;
+        if(j<q.fluid)value=(comp?v[j]:u[j])-center;
+        else{
+            Wall w=st.wall[j-q.fluid];
+            if(w.kind==2){
+                // Fully developed outlet, zero streamwise derivative.
+                flux=true;value=0;
+            }else if(w.kind==1){
+                double s=w.y/z.height;
+                value=(comp?0:6*z.inlet*s*(1-s))-center;
+            }else{
+                flux=z.slip && (comp?w.ny:w.nx)==0;
+                value=flux?0:-center;
+            }
+        }
+        double B[5],weight=st.observation(i,j,rad,flux,B);
+        if(weight<=0)continue;
+        if(j>=q.fluid && st.wall[j-q.fluid].kind==2){
+            B[0]=1;B[1]=0;B[2]=2*(q.x[j]-q.x[i])/st.h;B[3]=(q.y[j]-q.y[i])/st.h;B[4]=0;
+        }
+        m.add(B,weight);
+        for(int l=0;l<5;++l)a[l]+=weight*B[l]*value;
+    }
+    if(!m.factor())return false;
+    m.solve(a);return true;
+}
+// All temporary device arrays are owned by this geometry, not by the case.
+struct Geometry {
+    D x,y;
+    Buffer<Wall> wall;
+    Buffer<Segment> faces;
+    I wet;
+    Points points;
+    Adjacency adj;
+    Stencil stencil;
+    Geometry(const Case& c,const Vec& X,const Vec& Y):
+        x(X.size()+c.cloud.walls.size()),y(x.n),wall(c.cloud.walls),faces(c.cloud.segments),
+        wet(wall.n),points{int(X.size()),int(x.n),x.p,y.p,faces.p,int(faces.n)},
+        adj(prepare(c,X,Y)),stencil{points,wall.p,adj.offset.p,adj.index.p,c.h,c.support,c.expanded,1e300,wet.p}{
+        wet_samples(stencil,wet.p);
+    }
+    Adjacency prepare(const Case& c,const Vec& X,const Vec& Y){
+        D a(X),b(Y);
+        auto px=x.p,py=y.p,ax=a.p,ay=b.p;
+        auto w=wall.p;
+        int n=points.fluid;
+        each(points.total,LS_FOR(int i){
+            px[i]=i<n?ax[i]:w[i-n].x;py[i]=i<n?ay[i]:w[i-n].y;
+        });
+        return neighbors(points,bounds(X,Y,c.cloud.walls,c.h*c.expanded));
+    }
+};
+inline void add_viscosity(const Case& c,double* u,double* v){
+    auto z=c.cfg;
+    if(!z.nu)return;
+    Geometry g(c,c.cloud.x,c.cloud.y);
+    auto st=g.stencil;
+    D du(st.q.fluid),dv(st.q.fluid);
+    auto a=du.p,b=dv.p;
+    double factor=2*c.dt*z.nu/(c.h*c.h);
+    each(st.q.fluid,LS_FOR(int i){
+        double coef[5];
+        for(int d=0;d<2;++d){
+            bool ok=velocity_fit(st,i,st.base,u,v,z,d,coef)||velocity_fit(st,i,st.expanded,u,v,z,d,coef);
+            (d?b:a)[i]=ok?factor*(coef[2]+coef[4]):0;
+        }
+    });
+    each(st.q.fluid,LS_FOR(int i){u[i]+=a[i];v[i]+=b[i];});
+}
+}
+
+namespace ls {
+// Work in the relative frame of a stationary tank. Only the finite projections
+// of the currently supported axis-aligned segments can constrain a trajectory.
+LS_HD inline bool constrain(Points q,Settings z,double h,double x0,double y0,double& x,double& y){
+    bool contact=false;
+    double guard=.05*h;
+    for(int k=0;k<q.faces;++k){
+        auto s=q.segments[k];
+        bool vertical=s.ax==s.bx;
+        double side=vertical?s.ax:s.ay,sign=side==0?1:-1;
+        double before=sign*((vertical?x0:y0)-side),after=sign*((vertical?x:y)-side);
+        if(after>=guard||after>=before)continue;
+        double frac=fmax(0.,(before-guard)/(before-after));
+        double t=vertical?y0+frac*(y-y0):x0+frac*(x-x0);
+        double a=vertical?s.ay:s.ax,b=vertical?s.by:s.bx;
+        if(t<fmin(a,b)-1.e-12*h||t>fmax(a,b)+1.e-12*h)continue;
+        if(vertical)x=side+sign*guard;
+        else y=side+sign*guard;
+        contact=true;
+    }
+    return contact;
+}
+LS_HD inline double clearance(Settings z,double x,double y){
+    if(z.channel)return fmin(y,z.height-y);
+    if(z.openTank)return y>z.height?y:fmin(y,fmin(x,z.width-x));
+    return 1.e300;
+}
+LS_HD inline double norm_weight(double r,double radius){
+    double t=fmax(1-r/radius,0.);return t*t;
+}
+// Compute all displacements from the same post-advection snapshot. Rebuild
+// ARC geometry here; the PPE mask belonged to the predictor.
+// Least-squares velocity regularization. Preserve quadratic fields in a
+// well-supported cloud. The center sample is included with unit weight.
+inline void regularize(Stencil st,double* u,double* v,Settings z){
+    if(!z.filter)return;
+    int n=st.q.fluid;
+    D du(n),dv(n);auto a=du.p,b=dv.p;
+    each(n,LS_FOR(int i){
+        auto q=st.q;
+        Fit<6> m{};
+        double c[6]{},d[6]{},center[6]={1};
+        m.add(center,1.);
+        double sx=0,sy=0,total=0;
+        for(int k=st.off[i];k<st.off[i+1];++k){
+            int j=st.idx[k];if(j>=n)continue;
+            double x=(q.x[j]-q.x[i])/st.h,y=(q.y[j]-q.y[i])/st.h;
+            double dist=hypot(x,y);
+            if(dist>=st.base)continue;
+            double B[6]={1,x,y,x*x,x*y,y*y};
+            double w=norm_weight(dist,st.base);
+            m.add(B,w);
+            for(int l=0;l<6;++l){c[l]+=w*B[l]*(u[j]-u[i]);d[l]+=w*B[l]*(v[j]-v[i]);}
+            sx+=w*(u[j]-u[i]);sy+=w*(v[j]-v[i]);total+=w;
+        }
+        bool ok=m.factor();
+        if(ok){m.solve(c);m.solve(d);}
+        double blend=z.rough?.35:0.;
+        a[i]=z.filter*((ok?(1-blend)*c[0]:0)+(ok?blend:1)*sx/(1+total));
+        b[i]=z.filter*((ok?(1-blend)*d[0]:0)+(ok?blend:1)*sy/(1+total));
+    });
+    each(n,LS_FOR(int i){u[i]+=a[i];v[i]+=b[i];});
+}
+
+void redistribute(const Case& c,Result& r){
+    Settings z=c.cfg;
+    if(!z.shift||!z.lambda)return;
+    double h=c.h;
+    Geometry g(c,r.x,r.y);
+    auto st=g.stencil;
+    auto q=st.q;
+    int n=q.fluid;
+    Directions dir=directions();
+    I surf(n);D nx(n),ny(n);
+    auto fs=surf.p;auto ex=nx.p,ey=ny.p;
+    auto tagged=Buffer<int>(r.surface);auto was=tagged.p;
+    each(n,LS_FOR(int i){
+        unsigned bits=z.channel?0:exposure(st,i,z.strong,dir);
+        if(!z.channel&&was[i]&&!starts(bits,z.run))bits=exposure(st,i,z.weak,dir);
+        fs[i]=starts(bits,z.run)!=0;
+        double sx=0,sy=0;int gaps=0;
+        for(int a=0;a<32;++a)if(bits&(1u<<a)){
+            sx+=dir.x[a];sy+=dir.y[a];
+            if(!(bits&(1u<<((a+1)%32))))++gaps;
+        }
+        double d=hypot(sx,sy);
+        ex[i]=ey[i]=0;
+        if(gaps==1 && d>1.e-8){ex[i]=sx/d;ey[i]=sy/d;}
+    });
+    double n0=0;
+    for(int i=-8;i<=8;++i)for(int j=-8;j<=8;++j)
+        if(i||j)n0+=norm_weight(std::hypot(i,j),st.base);
+    D dx(n),dy(n),du(n),dv(n),oldU(r.u),oldV(r.v);
+    auto sx=dx.p,sy=dy.p,au=du.p,av=dv.p,u=oldU.p,v=oldV.p;
+    each(n,LS_FOR(int i){
+        sx[i]=sy[i]=au[i]=av[i]=0;
+        double x=q.x[i],y=q.y[i];
+        if(z.channel && (x<st.base*h||z.width-x<st.base*h))return;
+        if(fs[i] && ex[i]==0 && ey[i]==0)return;
+        double cutoff=st.base;
+        if(!fs[i])for(int k=st.off[i];k<st.off[i+1];++k){
+            int j=st.idx[k];
+            if(j<n && fs[j])cutoff=fmin(cutoff,hypot(x-q.x[j],y-q.y[j])/h+.1);
+        }
+        double ax=0,ay=0;
+        for(int k=st.off[i];k<st.off[i+1];++k){
+            int j=st.idx[k];if(j>=n)continue;
+            double rx=(x-q.x[j])/h,ry=(y-q.y[j])/h,dist=hypot(rx,ry);
+            if(dist>cutoff||dist<1.e-10)continue;
+            double t=norm_weight(dist,st.base)/(dist*dist);
+            ax+=rx*t;ay+=ry*t;
+        }
+        ax*=z.lambda*2*h/n0;ay*=z.lambda*2*h/n0;
+        if(fs[i]){
+            double dn=ax*ex[i]+ay*ey[i];
+            ax-=dn*ex[i];ay-=dn*ey[i];
+        }
+        bool wx=z.openTank&&y<=z.height&&fmin(x,z.width-x)<h;
+        bool wy=(z.openTank||z.channel)&&(y<h||(z.channel&&z.height-y<h));
+        if(fs[i]&&(wx||wy))return;
+        if(wx)ax=0;
+        if(wy)ay=0;
+        double f=z.cap*h/fmax(z.cap*h,hypot(ax,ay));
+        ax*=f;ay*=f;
+        if(clearance(z,x+ax,y+ay)<.05*h)return;
+        double a[5],b[5];
+        if(!velocity_fit(st,i,st.base,u,v,z,0,a)||!velocity_fit(st,i,st.base,u,v,z,1,b))return;
+        sx[i]=ax;sy[i]=ay;
+        au[i]=(a[0]*ax+a[1]*ay)/h;
+        av[i]=(b[0]*ax+b[1]*ay)/h;
+    });
+    // Reject any candidate closing an already tight pair. Test the global
+    // choice with both displacements and with just one side moving.
+    D X(n),Y(n),U(n),V(n);
+    auto xx=X.p,yy=Y.p,uu=U.p,vv=V.p;
+    each(n,LS_FOR(int i){
+        bool allow=true;
+        for(int k=st.off[i];k<st.off[i+1];++k){
+            int j=st.idx[k];if(j>=n)continue;
+            double x=q.x[i]-q.x[j],y=q.y[i]-q.y[j];
+            double d=fmin(.55*h,hypot(x,y));
+            if(hypot(x+sx[i],y+sy[i])<d || hypot(x+sx[i]-sx[j],y+sy[i]-sy[j])<d)allow=false;
+        }
+        xx[i]=q.x[i]+(allow?sx[i]:0);yy[i]=q.y[i]+(allow?sy[i]:0);
+        uu[i]=u[i]+(allow?au[i]:0);vv[i]=v[i]+(allow?av[i]:0);
+    });
+    auto newX=X.host(),newY=Y.host(),newU=U.host(),newV=V.host();
+    double mx=0,my=0;
+    for(int i=0;i<n;++i){
+        double mass=c.rho*c.cloud.area[i];
+        r.shiftMax=std::max(r.shiftMax,std::hypot(newX[i]-r.x[i],newY[i]-r.y[i]));
+        mx+=mass*(newU[i]-r.u[i]);my+=mass*(newV[i]-r.v[i]);
+        r.shiftEnergy+=.5*mass*(newU[i]*newU[i]+newV[i]*newV[i]-r.u[i]*r.u[i]-r.v[i]*r.v[i]);
+    }
+    r.shiftMomentum=std::hypot(mx,my);
+    r.x.swap(newX);r.y.swap(newY);r.u.swap(newU);r.v.swap(newV);
+}
+}

@@ -37,14 +37,15 @@ struct Stencil {
     const Wall* wall;
     const int *off,*idx;
     double h,base,expanded,wetHeight=1.e300;
+    const int* wet=nullptr;
     LS_HD double observation(int i,int j,double radius,bool flux,double* B) const {
         // M2 knows the flat initial waterline. Do not use dry side-wall
         // constraints above it, even when their samples are inside the ball.
-        if(j>=q.fluid && q.y[j]>wetHeight) return 0;
+        if(j>=q.fluid && (q.y[j]>wetHeight || (wet && !wet[j-q.fluid]))) return 0;
         double x=(q.x[j]-q.x[i])/h,y=(q.y[j]-q.y[i])/h;
         double dist=sqrt(x*x+y*y);
         if(dist>=radius) return 0;
-        if(flux && j>=q.fluid){
+        if(flux && j>=q.fluid && wall[j-q.fluid].kind!=2){
             Wall w=wall[j-q.fluid];
             B[0]=w.nx; B[1]=w.ny; B[2]=2*x*w.nx; B[3]=y*w.nx+x*w.ny; B[4]=2*y*w.ny;
         }else{

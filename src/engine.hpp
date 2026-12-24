@@ -1,5 +1,5 @@
 #pragma once
-#include "fit.hpp"
+#include "dynamic.hpp"
 #include "bicgstab.hpp"
 #include <iomanip>
 
@@ -32,7 +32,7 @@ inline void check_status(const I& flags,const char* stage){
 }
 // Wall samples that have no liquid neighbor are dry. For an under-supported
 // fringe, the nearest visible trace is exact for the constant M2 tank predictor.
-inline void traces(Stencil st,double *u,double *v){
+inline void traces(Stencil st,double *u,double *v,bool channel=false,bool limit=false){
     auto q=st.q;
     each(q.total-q.fluid,LS_FOR(int j){
         int i=q.fluid+j;
@@ -46,11 +46,36 @@ inline void traces(Stencil st,double *u,double *v){
                 if(d<best){best=d;a=u[t];b=v[t];}
             }
         }
+        if(channel){
+            Fit<6> fit{};
+            double va[6]{},vb[6]{};
+            for(int k=st.off[i];k<st.off[i+1];++k){
+                int t=st.idx[k]; if(t>=q.fluid)continue;
+                double x=(q.x[t]-q.x[i])/st.h,y=(q.y[t]-q.y[i])/st.h;
+                double B[6]={1,x,y,x*x,x*y,y*y};
+                double w=1-sqrt(x*x+y*y)/st.expanded;
+                fit.add(B,w*w);
+                for(int l=0;l<6;++l){va[l]+=w*w*B[l]*u[t];vb[l]+=w*w*B[l]*v[t];}
+            }
+            if(fit.factor()){fit.solve(va);fit.solve(vb);a=va[0];b=vb[0];}
+        }
+        if(limit){
+            // Limit extrapolation on sparsely wetted wall segments. Include
+            // the stationary wall in the velocity range, allowing a zero trace.
+            double lo=0,hi=0,bot=0,top=0;
+            for(int k=st.off[i];k<st.off[i+1];++k){
+                int t=st.idx[k];if(t>=q.fluid)continue;
+                lo=fmin(lo,u[t]);hi=fmax(hi,u[t]);
+                bot=fmin(bot,v[t]);top=fmax(top,v[t]);
+            }
+            a=fmax(lo,fmin(hi,a));b=fmax(bot,fmin(top,b));
+        }
         u[i]=a;v[i]=b;
     });
 }
 Result project(const Case& c,bool dump,LinearSolver* alternate){
-    if(c.name!="hydrostatic" && c.name!="rotating_square")
+    auto z=c.cfg;
+    if(!z.dynamic && c.name!="hydrostatic" && c.name!="rotating_square")
         throw Error(2,"M2 projections are limited to hydrostatic and rotating_square");
     const auto& f=c.cloud;
     int n=int(f.x.size()),nw=int(f.walls.size()),total=n+nw;
@@ -60,58 +85,145 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     Buffer<Segment> faces(f.segments);
     auto x0=ox.p,y0=oy.p,u0=ou.p,v0=ov.p,x=xp.p,y=yp.p,u=up.p,v=vp.p;
     auto wall=walls.p;
+    if(z.dynamic) add_viscosity(c,u0,v0);
+    I badPredict(n);
+    auto rejected=badPredict.p;
+    Points q{n,total,x,y,faces.p,int(f.segments.size())};
     each(total,LS_FOR(int i){
         if(i<n){
             u[i]=u0[i]+dt*ax;v[i]=v0[i]+dt*ay;
             x[i]=x0[i]+dt*u[i];y[i]=y0[i]+dt*v[i];
+            rejected[i]=0;
+            if(z.dynamic){
+                if(!(hypot(dt*u[i],dt*v[i])<h))rejected[i]=10;
+                constrain(q,z,h,x0[i],y0[i],x[i],y[i]);
+                if(z.channel && (x[i]<0||x[i]>z.width+h))rejected[i]=11;
+            }
         }else{
             x[i]=wall[i-n].x;y[i]=wall[i-n].y;
         }
     });
-    Points q{n,total,x,y,faces.p,int(f.segments.size())};
-    double loX=f.x.front(),loY=f.y.front(),hiX=loX,hiY=loY;
-    auto include=[&](double a,double b){
-        loX=std::min(loX,a);loY=std::min(loY,b);hiX=std::max(hiX,a);hiY=std::max(hiY,b);
-    };
-    // The initial bounds are available on the host before the single projection.
-    for(int i=0;i<n;++i) include(f.x[i]+dt*(f.u[i]+ax*dt),f.y[i]+dt*(f.v[i]+ay*dt));
-    for(auto w:f.walls) include(w.x,w.y);
-    if(c.name=="hydrostatic" && loY<0) throw Error(4,"predicted particle crosses bed");
-    double width=c.expanded*h;
-    Cells cells{loX-width,loY-width,width,int((hiX-loX)/width)+4,int((hiY-loY)/width)+4};
-    if(1LL*cells.nx*cells.ny>2147483647) throw Error(4,"cell grid overflow");
+    if(z.dynamic)check_status(badPredict,"predictor");
+    auto cells=bounds(f.x,f.y,f.walls,c.expanded*h);
     auto adj=neighbors(q,cells);
     auto off=adj.offset.p,idx=adj.index.p;
     Stencil st{q,wall,off,idx,h,c.support,c.expanded};
-    if(nw) st.wetHeight=*std::max_element(f.y.begin(),f.y.end())+.5*h;
-    traces(st,u,v);
-    I surface(f.surface),active(n),row(n+1),flags(n),retry(n);
+    I wet(nw);
+    if(z.dynamic){wet_samples(st,wet.p);st.wet=wet.p;}
+    else if(nw)st.wetHeight=*std::max_element(f.y.begin(),f.y.end())+.5*h;
+    if(z.dynamic) regularize(st,u,v,z);
+    traces(st,u,v,z.channel,z.rough);
+    I prior(f.surface),surface(f.surface),active(n),row(n+1),flags(n),retry(n),danger(n),fallback(n);
+    Buffer<unsigned> open(n);
+    D bias(n),ratio(n);
+    auto oldMask=prior.p;
     auto mask=surface.p,valid=active.p,rows=row.p,fail=flags.p,again=retry.p;
-    each(n,LS_FOR(int i){valid[i]=1-mask[i];});
-    int m=offsets(active,row);
-    if(m<=0||m==n) throw Error(4,"expected both free surface and interior rows");
-    I counts(m),ptr(m+1);
-    auto num=counts.p,rp=ptr.p;
-    // Retain edge weights for a single-step operator audit and pressure gradient.
+    auto arcs=open.p;auto risk=danger.p,low=fallback.p;auto biasOut=bias.p,ratioOut=ratio.p;
+    auto dirs=directions(),half=directions(.5);
     D gx(adj.index.n),gy(adj.index.n),lap(adj.index.n),div(n),flux(nw);
     auto wx=gx.p,wy=gy.p,L=lap.p,d=div.p,Q=flux.p;
-    each(nw,LS_FOR(int j){Q[j]=h*rho/dt*(wall[j].nx*u[n+j]+wall[j].ny*v[n+j]);});
+    each(nw,LS_FOR(int j){
+        auto w=wall[j];
+        double inlet=0;
+        if(w.kind==1){
+            double s=w.y/z.height;inlet=6*z.inlet*s*(1-s);
+        }
+        Q[j]=w.kind==2?z.outlet:h*rho/dt*(w.nx*(u[n+j]-inlet)+w.ny*v[n+j]);
+    });
     each(n,LS_FOR(int i){
         fail[i]=0;again[i]=0;
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
             double dx=x[i]-x[j],dy=y[i]-y[j];
-            if(dx*dx+dy*dy<1e-20*h*h){fail[i]=1;return;}
+            if(j<n&&dx*dx+dy*dy<1e-20*h*h){fail[i]=1;return;}
         }
+        arcs[i]=0;risk[i]=low[i]=0;
+        if(z.dynamic && !z.channel){
+            arcs[i]=exposure(st,i,z.strong,dirs);
+            mask[i]=starts(arcs[i],z.run)!=0;
+        }
+        if(z.channel)mask[i]=0;
         double radius=st.base;
-        if(!st.weights(i,radius,wx,wy,L)||!st.divergence(i,radius,u,v,d[i])){
-            again[i]=1;radius=st.expanded;
-            if(!st.weights(i,radius,wx,wy,L)||!st.divergence(i,radius,u,v,d[i])){
-                fail[i]=2;return;
+        bool ok=st.weights(i,radius,wx,wy,L)&&st.divergence(i,radius,u,v,d[i]);
+        Quality qualityRow{};
+        if(ok)qualityRow=quality(st,i,radius,wx,wy,L);
+        bool warn=!ok||qualityRow.bias>z.bias||qualityRow.ratio<=z.ratio;
+        if(z.dynamic&&!mask[i]&&!z.channel&&warn){
+            unsigned weak=exposure(st,i,z.weak,dirs);
+            if((starts(weak,z.run)&&starts(exposure(st,i,z.weak,half),z.run)) ||
+               (weak && (oldMask[i] || !ok || qualityRow.ratio<z.ratio))){
+                mask[i]=1;arcs[i]=weak;
             }
         }
+        risk[i]=warn&&!mask[i];
+        if(!ok||(z.dynamic&&risk[i])){
+            again[i]=1;radius=st.expanded;
+            ok=st.weights(i,radius,wx,wy,L)&&st.divergence(i,radius,u,v,d[i]);
+            if(ok)qualityRow=quality(st,i,radius,wx,wy,L);
+        }
+        if(!ok){
+            if(!z.dynamic || !mask[i]){fail[i]=2;return;}
+            low[i]=linear_gradient(st,i,wx,wy,L)?1:2;
+            d[i]=0;
+        }
+        biasOut[i]=qualityRow.bias;ratioOut[i]=qualityRow.ratio;
+        if(z.dynamic&&!z.channel&&!mask[i] && (qualityRow.ratio<z.ratio||qualityRow.bias>z.bias)){
+            if(!rescue_row(st,i,wx,wy,L)){fail[i]=8;return;}
+            low[i]=3;
+            qualityRow=quality(st,i,radius,wx,wy,L);
+        }
+        if(!mask[i] && !(z.channel&&x[i]>z.width-h) && !(qualityRow.diagonal>1e-12)){fail[i]=3;return;}
+        double gain=0;
+        for(int k=off[i];k<off[i+1];++k)gain+=hypot(wx[k],wy[k]);
+        if(z.dynamic&&mask[i]&&ok&&(z.rough||gain>4.)){
+            // Use a first degree pressure gradient for one-sided impact stencils.
+            low[i]=linear_gradient(st,i,wx,wy,L)?1:2;
+        }
+        if(z.dynamic&&mask[i]&&low[i]){
+            double linearGain=0;
+            for(int k=off[i];k<off[i+1];++k)linearGain+=hypot(wx[k],wy[k]);
+            if(linearGain>5.){
+                // Ridge-regularized first derivatives for nearly collinear spray.
+                Fit<2> m{};
+                m.a[0][0]=m.a[1][1]=.1;
+                for(int k=off[i];k<off[i+1];++k){
+                    double B[5],w=st.observation(i,idx[k],st.expanded,true,B);
+                    if(w>0)m.add(B,w);
+                }
+                double a[2]={1,0},b[2]={0,1};
+                m.factor();m.solve(a);m.solve(b);
+                for(int k=off[i];k<off[i+1];++k){
+                    double B[5],w=st.observation(i,idx[k],st.expanded,true,B);
+                    if(w>0){wx[k]=w*(a[0]*B[0]+a[1]*B[1]);wy[k]=w*(b[0]*B[0]+b[1]*B[1]);}
+                }
+            }
+        }
+        valid[i]=1-mask[i];
+    });
+    check_status(flags,"local fit");
+    int m=offsets(active,row);
+    if(m==n&&!z.channel)throw Error(4,"unanchored pressure domain");
+    I counts(m),ptr(m+1);
+    auto num=counts.p,rp=ptr.p;
+    each(n,LS_FOR(int i){
         if(!mask[i]){
             int size=1;
+            if(z.channel&&x[i]>z.width-h){
+                // Robin row for the open boundary. Interpolate the prescribed
+                // edge pressure between this sample and upstream samples.
+                double sum=0;
+                for(int k=off[i];k<off[i+1];++k){
+                    int j=idx[k];L[k]=0;
+                    if(j<n&&x[j]<z.width-1.3*h){
+                        double t=(x[i]-x[j])/h,dy=(y[i]-y[j])/h;
+                        double a=norm_weight(hypot(t,dy),st.base);
+                        sum+=a;
+                        L[k]=a*(z.width-x[i])/(z.width-x[j]);
+                    }
+                }
+                if(!(sum>0)){num[rows[i]]=0;fail[i]=7;return;}
+                for(int k=off[i];k<off[i+1];++k)L[k]/=sum;
+            }
             for(int k=off[i];k<off[i+1];++k) {
                 int j=idx[k];
                 if(j<n&&!mask[j]&&L[k]!=0) ++size;
@@ -119,27 +231,37 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
             num[rows[i]]=size;
         }
     });
-    check_status(flags,"local fit");
+    if(z.channel)check_status(flags,"outlet");
     int nnz=offsets(counts,ptr);
     D val(nnz),rhs(m),unknown(m);
     I column(nnz);
     auto a=val.p,b=rhs.p,p=unknown.p;
     auto col=column.p;
+    D prev(c.previousPressure);
+    auto guess=prev.p;
     each(n,LS_FOR(int i){
         if(mask[i])return;
         int r=rows[i],k0=rp[r],pos=k0+1;
         double diagonal=0,source=-h*h*rho/dt*d[i];
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
-            if(j>=n) source+=L[k]*Q[j-n];
+            if(j>=n){
+                if(wall[j-n].kind==2)diagonal+=L[k];
+                source+=L[k]*Q[j-n];
+            }
             else{
                 diagonal+=L[k]; // Include zero-pressure Dirichlet neighbors.
+                if(mask[j]&&z.channel)source+=L[k]*z.outlet;
                 if(!mask[j] && L[k]!=0){col[pos]=rows[j];a[pos++]=-L[k];}
             }
         }
+        if(z.channel&&x[i]>z.width-h){
+            source=(1-diagonal)*z.outlet;
+            diagonal=1;
+        }
         if(pos!=rp[r+1] || !(diagonal>0)){fail[i]=3;return;}
         col[k0]=r;a[k0]=diagonal;
-        b[r]=source/P;p[r]=0;
+        b[r]=source/P;p[r]=guess?guess[i]/P:0;
         for(int k=k0+1;k<pos;++k){
             int key=col[k],l=k;double value=a[k];
             while(l>k0&&col[l-1]>key){col[l]=col[l-1];a[l]=a[l-1];--l;}
@@ -154,20 +276,32 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     out.report=solver.solve(A,b,p,c.control);
     D pressure(n),un(total),vn(total),xn(n),yn(n),divFinal(n);
     auto pr=pressure.p,U=un.p,V=vn.p,X=xn.p,Y=yn.p,df=divFinal.p;
-    each(n,LS_FOR(int i){pr[i]=mask[i]?0:P*p[rows[i]];});
+    each(n,LS_FOR(int i){pr[i]=mask[i]?(z.channel?z.outlet:0):P*p[rows[i]];});
     each(n,LS_FOR(int i){
         double dx=0,dy=0;
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
-            double delta=j<n?pr[j]-pr[i]:Q[j-n];
+            double delta=j<n?pr[j]-pr[i]:Q[j-n]-(wall[j-n].kind==2?pr[i]:0);
             dx+=wx[k]*delta; dy+=wy[k]*delta;
         }
         U[i]=u[i]-dt/(rho*h)*dx;V[i]=v[i]-dt/(rho*h)*dy;
-        X[i]=x0[i]+dt*U[i];Y[i]=y0[i]+dt*V[i];
+        // For the smooth, inviscid standing wave use drift then kick.
+        bool drift=z.dynamic&&z.openTank&&z.slip&&z.nu==0;
+        X[i]=x0[i]+dt*(drift?u0[i]:U[i]);Y[i]=y0[i]+dt*(drift?v0[i]:V[i]);
     });
-    traces(st,U,V);
+    D deltaV(n);
+    auto clip=deltaV.p;
     each(n,LS_FOR(int i){
-        if(!st.divergence(i,again[i]?st.expanded:st.base,U,V,df[i])) fail[i]=4;
+        clip[i]=0;
+        if(z.dynamic && constrain(q,z,h,x0[i],y0[i],X[i],Y[i])){
+            double vx=(X[i]-x0[i])/dt,vy=(Y[i]-y0[i])/dt;
+            clip[i]=hypot(vx-U[i],vy-V[i]);U[i]=vx;V[i]=vy;
+        }
+    });
+    traces(st,U,V,z.channel,z.rough);
+    each(n,LS_FOR(int i){
+        if(low[i]&&low[i]!=3)df[i]=0;
+        else if(!st.divergence(i,again[i]?st.expanded:st.base,U,V,df[i])) fail[i]=4;
         if(!(fabs(X[i])+fabs(Y[i])+fabs(U[i])+fabs(V[i])+fabs(pr[i])+fabs(df[i])<1.e300))
             fail[i]=5;
     });
@@ -178,8 +312,17 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     out.pressure=pressure.host();out.div=div.host();out.divAfter=divFinal.host();
     auto expanded=retry.host();
     out.expanded=std::accumulate(expanded.begin(),expanded.end(),0);
+    auto contact=deltaV.host();
+    for(int i=0;i<n;++i)if(contact[i]>0){
+        out.contacts++;out.impulse+=c.rho*f.area[i]*contact[i];
+    }
+    out.surface=surface.host();
+    out.normalFlux=flux.host();
+    out.bias=bias.host();out.ratio=ratio.host();out.arcs=open.host();out.risk=danger.host();
+    out.risks=std::accumulate(out.risk.begin(),out.risk.end(),0);
+    for(int v:fallback.host())if(v)++out.lowOrder;
     out.row=row.host();out.row.resize(n);
-    for(int i=0;i<n;++i) if(f.surface[i])out.row[i]=-1;
+    for(int i=0;i<n;++i) if(out.surface[i])out.row[i]=-1;
     out.ptr=ptr.host();
     if(dump){
         out.val=val.host();out.col=column.host();out.rhs=rhs.host();

@@ -13,6 +13,7 @@ struct Error : std::runtime_error {
 struct Wall {
     double x,y,nx,ny,length;
     int face;
+    int kind=0;  // 0 solid, 1 velocity inlet, 2 pressure outlet
 };
 struct Segment { double ax,ay,bx,by; };
 struct Cloud {
@@ -26,10 +27,22 @@ struct Control {
     double rtol=1e-9,atol=1e-12;
     int limit=1500,recheck=25;
 };
+struct Settings {
+    double end=0,dtMax=0,cfl=0,visc=0,accel=0,growth=0,nu=0;
+    double strong=.95,weak=.85,bias=2,ratio=.25,lambda=0,cap=0;
+    double width=0,height=0,depth=0,omega=0,amplitude=0,inlet=0,outlet=0,period=0;
+    int run=3,retries=4,flush=10,stride=1;
+    double filter=.1;
+    bool rough=false;
+    bool dynamic=false,shift=false,slip=false,channel=false,openTank=false;
+};
 struct Case {
     std::string name, json;
     double h=0,rho=0,dt=0,gx=0,gy=0,scale=1,support=3.1,expanded=3.8;
     Control control;
+    Settings cfg;
+    Vec previousPressure,probes,gauges;
+    double probeDiameter=0;
     Cloud cloud;
 };
 struct Report {
@@ -52,7 +65,11 @@ struct Result {
     Ind row,ptr,col,offset,neighbor;
     Vec val,rhs;
     Report report;
-    int expanded=0;
+    int expanded=0,risks=0,lowOrder=0,contacts=0,clipped=0;
+    double shiftMax=0,shiftEnergy=0,impulse=0,minGap=0,minPair=0,shiftMomentum=0;
+    Ind surface,risk;
+    Vec bias,ratio,normalFlux;
+    std::vector<unsigned> arcs;
 };
 struct Device {
     std::string name,uuid,arch,backend;
@@ -63,4 +80,5 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
 Device device();
 Result project(const Case&,bool dump,LinearSolver* alternate=nullptr);
 void self_test();
+void redistribute(const Case&,Result&);
 }

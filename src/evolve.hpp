@@ -1,0 +1,289 @@
+#pragma once
+// Included in main.cpp, so JSON and file I/O remain outside device compilation.
+#include <numeric>
+#include <sstream>
+#include <utility>
+
+namespace ls {
+struct Ports {
+    Vec balance;
+    std::uint64_t next=0,in=0,out=0;
+    double target=0;
+};
+static void commit_step(Case& c,Result& r,Ports& ports){
+    auto& f=c.cloud;
+    auto& z=c.cfg;
+    if(!z.channel){
+        f.x.swap(r.x);f.y.swap(r.y);f.u.swap(r.u);f.v.swap(r.v);
+        f.surface.swap(r.surface);c.previousPressure.swap(r.pressure);
+        return;
+    }
+    int slots=int(ports.balance.size());
+    auto balances=ports.balance;
+    double target=ports.target;
+    std::uint64_t next=ports.next,removed=0;
+    // Commit all particle, ID, pressure and slot changes together after validation.
+    Cloud trial;
+    Vec p;
+    auto append=[&](double x,double y,double u,double v,double pressure,std::uint64_t id){
+        trial.x.push_back(x);trial.y.push_back(y);trial.u.push_back(u);trial.v.push_back(v);
+        trial.id.push_back(id);trial.surface.push_back(0);trial.area.push_back(c.h*c.h);p.push_back(pressure);
+    };
+    for(size_t i=0;i<f.id.size();++i){
+        if(r.x[i]<0)throw Error(6,"unsupported backflow at inlet");
+        if(r.x[i]>=z.width){
+            if(f.x[i]>=z.width||r.u[i]<=0)throw Error(6,"unexpected outlet crossing");
+            ++removed;continue;
+        }
+        append(r.x[i],r.y[i],r.u[i],r.v[i],r.pressure[i],f.id[i]);
+    }
+    for(int k=0;k<slots;++k){
+        double s=(k+.5)/slots;
+        double vel=6*z.inlet*s*(1-s);
+        double mean=vel-.5*z.inlet/(double(slots)*slots);
+        double a=mean*c.h*c.dt;
+        target+=a;balances[k]+=a;
+        if(balances[k]<c.h*c.h)continue;
+        balances[k]-=c.h*c.h;
+        double x=balances[k]/c.h,y=(k+.5)*c.h;
+        double nearest=1.e300,pressure=0;
+        for(size_t i=0;i<p.size();++i)if(trial.x[i]<3*c.h){
+            double dist=std::hypot(x-trial.x[i],y-trial.y[i]);
+            if(dist<nearest){nearest=dist;pressure=p[i];}
+        }
+        if(nearest<.35*c.h)throw Error(6,"injection overlaps channel flow");
+        append(x,y,vel,0,pressure,next++);
+    }
+    if(trial.id.empty())throw Error(6,"empty channel");
+    trial.walls=f.walls;trial.segments=f.segments;
+    ports.target=target;ports.balance.swap(balances);
+    ports.out+=removed;ports.in+=next-ports.next;ports.next=next;
+    f=std::move(trial);c.previousPressure.swap(p);
+}
+
+static void measure(const Case& c,Result& r){
+    int n=int(r.x.size());
+    r.minGap=1.e300;
+    for(int i=0;i<n;++i){
+        if(!std::isfinite(r.x[i]+r.y[i]+r.u[i]+r.v[i]))throw Error(6,"nonfinite candidate");
+        if(std::hypot(r.u[i],r.v[i])*c.dt>.55*c.h)throw Error(6,"excessive corrected displacement at id "+std::to_string(c.cloud.id[i]));
+        auto& z=c.cfg;
+        if(z.channel || z.openTank){
+            r.minGap=std::min(r.minGap,std::min(r.y[i],z.channel?z.height-r.y[i]:
+                            r.y[i]<=z.height?std::min(r.x[i],z.width-r.x[i]):z.height));
+        }
+    }
+    if(r.minGap<0)throw Error(6,"wall penetration after shift");
+    if(!c.cfg.channel&&!c.cfg.openTank)r.minGap=0;
+}
+static void field(const fs::path& path,const Case& c){
+    write_vtp(path,c,nullptr);
+}
+static void probes(std::ostream& out,const Case& c,const Result& r,double time){
+    // Estimate wall pressure by extrapolating from the fluid side along the
+    // known boundary flux. Dry sensors and dry height stations have zero signal.
+    double h=c.h;
+    for(double y:c.probes){
+        double sum=0,W=0,q=0,dy=1.e300;
+        for(size_t k=0;k<c.cloud.walls.size();++k){
+            auto w=c.cloud.walls[k];
+            if(w.nx==1 && std::abs(w.y-y)<dy){
+                q=r.normalFlux[k]/h;dy=std::abs(w.y-y);
+            }
+        }
+        for(size_t i=0;i<r.xp.size();++i){
+            double dx=c.cfg.width-r.xp[i],d=std::abs(y-r.yp[i]);
+            double w=std::max(0.,1-dx/(1.5*h))*std::max(0.,1-d/(.5*c.probeDiameter+h));
+            sum+=w*(r.pressure[i]+q*dx);W+=w;
+        }
+        out<<time<<",wall_Pa,"<<y<<','<<(W?sum/W:0)<<','<<(W>0)<<'\n';
+    }
+    for(double x:c.gauges){
+        double val=0,weight=0;
+        for(size_t i=0;i<r.xp.size();++i){
+            double w=std::max(0.,1-std::abs(x-r.xp[i])/(2*h));
+            if(c.cfg.channel){val+=w*r.u[i];weight+=w;}
+            else if(r.surface[i]){val+=w*(r.yp[i]+.5*h);weight+=w;}
+        }
+        out<<time<<(c.cfg.channel?",mean_u_m_s,":",surface_m,")<<x<<','<<(weight?val/weight:0)<<','<<(weight>0)<<'\n';
+    }
+}
+
+static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
+    auto& z=c.cfg;auto& f=c.cloud;
+    z.dynamic=true;z.rough=c.name=="dam_break";
+    z.filter=args.filter>=0?args.filter:(z.rough?.25:z.channel?0:.08);
+    if(!args.shift.empty())z.shift=args.shift=="zoned";
+    if(args.end>0)z.end=args.end;
+    if(args.period>=0)z.period=args.period;
+    if(args.dump)throw Error(2,"--dump-ppe is for a fixed single projection");
+    if(!path.empty()){
+        auto active=J::parse(c.json);
+        active["end_s"]=z.end;
+        active["shift"]["mode"]=z.shift?"zoned":"off";
+        active["output"]["field_period_s"]=z.period;
+        save(path/"config.json",[&](auto& o){o<<active.dump(2)<<"\n";});
+    }
+    int limit=args.steps>0?args.steps:1000000000;
+    double time=0,initialAx=c.gx,dtPrev=c.dt,acc=std::hypot(c.gx,c.gy),nextField=z.period;
+    int accepted=0,retries=0,contacts=0,changed=0,totalIterations=0,peakRisk=0;
+    double peakSpeed=0,minGap=1.e300,maxShift=0,maxPressureError=0,peakImpulse=0;
+    double peakVelError=0,peakDropError=0,totalImpulse=0,minPressure=1e300;
+    double maxDischargeError=0;
+    auto initialN=f.id.size();
+    auto initialBalance=z.channel?.5*std::lround(z.height/c.h)*c.h*c.h:0.;
+    Ports ports;ports.next=initialN;
+    if(z.channel)ports.balance.assign(size_t(std::lround(z.height/c.h)),.5*c.h*c.h);
+    std::ofstream stats,probe,attempts;
+    auto start=std::chrono::steady_clock::now();
+    if(!path.empty()){
+        for(auto* o:{&stats,&probe,&attempts}){o->exceptions(std::ios::badbit|std::ios::failbit);*o<<std::setprecision(17);}
+        stats.open(path/"steps.csv");probe.open(path/"probes.csv");attempts.open(path/"attempts.csv");
+        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error\n";
+        probe<<"t,quantity,position,value,wet\n";
+        attempts<<"step,t,dt,attempt,status,reason\n";
+        fs::create_directories(path/"fields");
+    }
+    while(accepted<limit && time<z.end){
+        auto tic=std::chrono::steady_clock::now();
+        double speed=0;
+        for(size_t i=0;i<f.x.size();++i)speed=std::max(speed,std::hypot(f.u[i],f.v[i]));
+        c.gx=initialAx*std::cos(z.omega*time);
+        double dt=std::min(z.dtMax,dtPrev*z.growth);
+        if(speed>0)dt=std::min(dt,z.cfl*c.h/speed);
+        if(z.nu>0)dt=std::min(dt,z.visc*c.h*c.h/z.nu);
+        if(acc>0)dt=std::min(dt,z.accel*std::sqrt(c.h/acc));
+        double normalDt=dt;
+        dt=std::min(dt,z.end-time);
+
+        Result r;
+        double energy=0,div0=0,div1=0,umax=0,front=0,newAcc=0,pmin=0,pmax=0;
+        double centerP=0,angular=0,velError=0,dropError=0;
+        int flips=0,surface=0;
+        size_t n=f.x.size();
+        for(int retry=0;;++retry){
+            c.dt=dt;
+            try{
+                if(!(dt>1.e-5*z.dtMax && time+dt>time))throw Error(6,"time step collapsed");
+                r=project(c,false);
+                redistribute(c,r);
+                measure(c,r);
+                energy=div0=div1=umax=newAcc=0;front=r.x[0];flips=surface=0;
+                pmin=pmax=r.pressure[0];
+                double nearest=1.e300,sse=0,ref=0,xx=0,xp=0;
+                angular=0;
+                for(size_t i=0;i<n;++i){
+                    flips+=r.surface[i]!=f.surface[i];surface+=r.surface[i];
+                    double dr=std::hypot(r.xp[i],r.yp[i]);
+                    if(dr<nearest){nearest=dr;centerP=r.pressure[i];}
+                    angular+=c.rho*f.area[i]*(r.x[i]*r.v[i]-r.y[i]*r.u[i]);
+                    if(z.channel){
+                        double a=r.y[i]/z.height,ue=6*z.inlet*a*(1-a);
+                        sse+=(r.u[i]-ue)*(r.u[i]-ue)+r.v[i]*r.v[i];ref+=ue*ue;
+                        double frac=1-r.xp[i]/z.width;
+                        xx+=frac*frac;xp+=frac*(r.pressure[i]-z.outlet);
+                    }
+                    double u=std::hypot(r.u[i],r.v[i]);
+                    umax=std::max(umax,u);
+                    energy+=.5*c.rho*f.area[i]*u*u;
+                    newAcc=std::max(newAcc,std::hypot(r.u[i]-f.u[i],r.v[i]-f.v[i])/dt);
+                    pmin=std::min(pmin,r.pressure[i]);pmax=std::max(pmax,r.pressure[i]);
+                    if(!r.surface[i]){div0+=r.div[i]*r.div[i];div1+=r.divAfter[i]*r.divAfter[i];}
+                    if(r.y[i]<2*c.h)front=std::max(front,r.x[i]);
+                }
+                if(!z.openTank&&!z.channel && energy>2*c.scale*z.width*z.width/12)
+                    throw Error(6,"unforced patch kinetic energy exceeded twice its continuum initial value");
+                if(z.openTank && umax>10*std::sqrt(c.scale/c.rho))
+                    throw Error(6,"velocity beyond gravity benchmark safety limit");
+                if(z.channel){
+                    velError=std::sqrt(sse/ref);dropError=std::abs(xp/xx/c.scale-1);
+                    commit_step(c,r,ports);
+                }
+                break;
+            }catch(const Error& e){
+                if(!path.empty())attempts<<accepted+1<<','<<time<<','<<dt<<','<<retry<<','<<e.code<<','<<std::quoted(e.what())<<std::endl;
+                if(retry>=z.retries || e.code<4 || e.code>6){
+                    if(!path.empty()){
+                        field(path/"last_accepted.vtp",c);
+                        save(path/"failed_step.json",[&](auto& o){
+                            o<<J{{"step",accepted+1},{"time",time},{"dt",dt},{"attempt",retry},
+                                 {"filter",z.filter},{"code",e.code},{"reason",e.what()}}.dump(2);
+                        });
+                    }
+                    throw;
+                }
+                ++retries;dt*=.5;normalDt=dt;
+            }
+        }
+        ++accepted;time+=dt;
+        if(std::abs(time-z.end)<=std::max(1e-12*z.end,1.e-5*z.dtMax))time=z.end;
+        dtPrev=normalDt;acc=std::max(newAcc,std::hypot(c.gx,c.gy));
+        if(c.name=="hydrostatic"){
+            double top=*std::max_element(r.yp.begin(),r.yp.end());
+            for(size_t i=0;i<n;++i)maxPressureError=std::max(maxPressureError,
+                std::abs(r.pressure[i]+c.rho*c.gy*(top-r.yp[i]))/c.scale);
+        }
+        minPressure=std::min(minPressure,pmin);totalImpulse+=r.impulse;
+        peakVelError=std::max(peakVelError,velError);
+        peakDropError=std::max(peakDropError,dropError);
+        double slotErr=std::abs(ports.target-ports.in*c.h*c.h+initialBalance-
+                         std::accumulate(ports.balance.begin(),ports.balance.end(),0.));
+        maxDischargeError=std::max(maxDischargeError,slotErr);
+        if(!path.empty()){
+            probes(probe,c,r,time);
+            if(time>=z.end||accepted==limit){
+                save(path/"pressure.csv",[&](auto& o){
+                    o<<"slot,x_star,y_star,p_pa,surface,arc_mask,risk,bias,lap_ratio,div_before,div_corrected\n";
+                    for(size_t i=0;i<n;++i)o<<i<<','<<r.xp[i]<<','<<r.yp[i]<<','<<r.pressure[i]
+                        <<','<<r.surface[i]<<','<<r.arcs[i]<<','<<r.risk[i]<<','<<r.bias[i]
+                        <<','<<r.ratio[i]<<','<<r.div[i]<<','<<r.divAfter[i]<<'\n';
+                });
+            }
+        }
+        if(!z.channel)commit_step(c,r,ports);
+        auto m=std::max<size_t>(1,n-surface);
+        peakSpeed=std::max(peakSpeed,umax);minGap=std::min(minGap,r.minGap);
+        maxShift=std::max(maxShift,r.shiftMax);peakRisk=std::max(peakRisk,r.risks);
+        peakImpulse=std::max(peakImpulse,r.impulse);contacts+=r.contacts;
+        changed+=flips;totalIterations+=r.report.iterations;
+        bool last=time>=z.end||accepted==limit;
+        if(!path.empty()){
+            double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-tic).count();
+            if(accepted%z.stride==0||last){
+                stats<<accepted<<','<<time<<','<<dt<<','<<n<<','<<f.x.size()<<','<<surface<<','<<flips<<','
+                     <<r.risks<<','<<r.expanded<<','<<r.lowOrder<<','<<r.report.iterations<<','<<r.report.residual<<','
+                     <<r.report.tolerance<<','<<std::sqrt(div0/m)<<','<<std::sqrt(div1/m)<<','<<pmin<<','<<pmax<<','
+                     <<umax<<','<<energy<<','<<front<<','<<r.minGap<<','<<r.contacts<<','<<r.impulse<<','
+                     <<r.shiftMax<<','<<r.shiftEnergy<<','<<r.shiftMomentum<<','<<ports.in<<','<<ports.out<<','
+                     <<ports.target<<','<<ports.target-ports.in*c.h*c.h<<','<<1000*seconds<<','<<centerP<<','<<angular<<','<<velError<<','<<dropError<<','<<slotErr<<'\n';
+            }
+            if(accepted%z.flush==0||last){stats.flush();probe.flush();}
+            if(z.period>0 && time+1.e-13*z.period>=nextField){
+                std::ostringstream file;file<<"step_"<<std::setw(8)<<std::setfill('0')<<accepted<<".vtp";
+                field(path/"fields"/file.str(),c);nextField=z.period*(1+std::floor((time+1.e-13*z.period)/z.period));
+            }
+        }
+    }
+    if(!path.empty())field(path/"final.vtp",c);
+    summary.update({{"stage","dynamic"},{"accepted",accepted},{"time_s",time},{"rejected",retries},
+        {"particles_final",f.x.size()},{"injected",ports.in},{"removed",ports.out},
+        {"max_speed",peakSpeed},{"max_shift_m",maxShift},{"shift_applied",z.shift},
+        {"contacts",contacts},{"min_wall_gap_m",minGap},{"peak_contact_impulse",peakImpulse},
+        {"surface_changes",changed},{"max_risk",peakRisk},{"total_iterations",totalIterations},
+        {"elapsed_s",std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()}});
+    summary.update({{"filter",z.filter},{"dt_last_s",c.dt},{"min_pressure_pa",minPressure},
+                    {"total_contact_impulse",totalImpulse},{"step_limit",args.steps}});
+    if(z.channel){
+        summary.update({{"peak_profile_relative_l2",peakVelError},{"peak_drop_relative_error",peakDropError},
+                        {"slot_area_error",maxDischargeError}});
+        if(maxDischargeError>1e-10*std::max(ports.target,c.h*c.h))throw Error(6,"slot flux imbalance");
+        if(args.check&&(peakVelError>.01||peakDropError>.02))throw Error(6,"channel regression");
+    }
+    if(args.check&&c.name=="rotating_square"&&minPressure>=0)throw Error(6,"missing negative pressure");
+    if(args.check&&c.name=="hydrostatic"&&changed)throw Error(6,"unexpected hydro surface changes");
+    if(c.name=="hydrostatic")summary["max_discrete_pressure_error"]=maxPressureError;
+    if(f.x.size()+ports.out!=initialN+ports.in)throw Error(6,"particle balance failure");
+    if(args.check && c.name=="hydrostatic" && (peakSpeed>1e-5||maxPressureError>1.e-4))
+        throw Error(6,"dynamic hydrostatic regression");
+}
+}

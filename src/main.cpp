@@ -15,7 +15,11 @@ struct Args {
     std::string name,dir=LSMPS_CASE_DIR;
     fs::path out;
     bool init=false,dump=false,check=false,tests=false;
-    double dp=0,dt=0;
+    double dp=0,dt=0,end=0,period=-1;
+    double filter=-1;
+    int steps=0;
+    bool dynamic=false;
+    std::string shift;
 };
 Args parse(int argc,char** argv){
     Args args;
@@ -40,12 +44,27 @@ Args parse(int argc,char** argv){
         else if(flag=="--dump-ppe")args.dump=true;
         else if(flag=="--dp")args.dp=positive();
         else if(flag=="--dt-max")args.dt=positive();
-        else if(flag=="--steps"){
-            if(value()!="1")throw Error(2,"M2 supports exactly one step");
+        else if(flag=="--filter"){
+            auto s=value();size_t pos;args.filter=std::stod(s,&pos);
+            if(pos!=s.size() || !(args.filter>=0&&args.filter<=1))throw Error(2,"filter must be in [0,1]");
+            args.dynamic=true;
+        }
+        else if(flag=="--dynamic")args.dynamic=true;
+        else if(flag=="--end")args.end=positive();
+        else if(flag=="--field-period")args.period=positive();
+        else if(flag=="--shift"){
+            args.shift=value();
+            if(args.shift!="off" && args.shift!="zoned")throw Error(2,"invalid shift mode");
+        }else if(flag=="--steps"){
+            double count=positive();
+            if(std::floor(count)!=count||count>1e9)throw Error(2,"invalid step count");
+            args.steps=int(count);
         }else if(flag=="--output")args.out=value();
         else throw Error(2,"unknown option "+flag);
     }
     if(args.name.empty()&&!args.tests)throw Error(2,"expected --case NAME [--init-only | --steps 1] [--dump-ppe] [--output DIR]");
+    args.dynamic=args.dynamic||args.steps>1||args.end>0||args.period>=0||!args.shift.empty();
+    if(args.init && (args.dynamic||args.steps))throw Error(2,"cannot advance init-only");
     if(args.init&&args.dump)throw Error(2,"cannot dump a PPE for initialization");
     if(args.out.empty()){
         auto path=std::getenv("LSMPS_OUTPUT_DIR");
@@ -82,8 +101,9 @@ void write_vtp(const fs::path& path,const Case& c,const Result* r){
         o<<"</PointData><Points><DataArray type=\"Float64\" NumberOfComponents=\"3\" format=\"ascii\">\n";
         for(size_t i=0;i<n;++i)o<<(r?r->x[i]:f.x[i])<<" "<<(r?r->y[i]:f.y[i])<<" 0\n";
         o<<"</DataArray></Points><Verts>\n";
-        array("UInt64","connectivity",f.id);
-        auto offsets=f.id;
+        std::vector<std::uint64_t> offsets(n);
+        for(size_t i=0;i<n;++i)offsets[i]=i;
+        array("UInt64","connectivity",offsets);
         for(auto& i:offsets)++i;
         array("UInt64","offsets",offsets);
         o<<"</Verts></Piece></PolyData></VTKFile>\n";
@@ -112,6 +132,9 @@ void write_data(const fs::path& root,const Case& c,const Result& r,bool dump){
             for(int k=r.offset[i];k<r.offset[i+1];++k)o<<i<<","<<r.neighbor[k]<<"\n";
     });
 }
+}
+#include "evolve.hpp"
+namespace ls {
 int execute(const Args& args,fs::path& batch){
     auto dev=device();
     if(args.tests){self_test();std::cout<<dev.name<<" self-test passed\n";return 0;}
@@ -122,16 +145,17 @@ int execute(const Args& args,fs::path& batch){
                {"stage",args.init?"init":"first_projection"},{"shift_applied",false}};
     if(!args.check){
         fs::create_directories(args.out);
-        if(!fs::create_directory(args.out/"m0m2"))throw Error(7,"output batch already exists");
-        batch=args.out/"m0m2";
+        auto stage=args.dynamic?"dynamic":"m0m2";
+        if(!fs::create_directory(args.out/stage))throw Error(7,"output batch already exists");
+        batch=args.out/stage;
         save(batch/"config.json",[&](auto& o){o<<c.json<<"\n";});
         J env={{"name",dev.name},{"uuid",dev.uuid},{"arch",dev.arch},{"free_bytes",dev.freeBytes},
                {"driver",dev.driver},{"runtime",dev.runtime},{"backend",dev.backend}};
         save(batch/"environment.json",[&](auto& o){o<<env.dump(2)<<"\n";});
         save(batch/"walls.csv",[&](auto& o){
-            o<<"point,face,x,y,nx,ny,length\n";
+            o<<"point,face,x,y,nx,ny,length,kind\n";
             size_t k=f.x.size();
-            for(auto& w:f.walls)o<<k++<<','<<w.face<<','<<w.x<<','<<w.y<<','<<w.nx<<','<<w.ny<<','<<w.length<<"\n";
+            for(auto& w:f.walls)o<<k++<<','<<w.face<<','<<w.x<<','<<w.y<<','<<w.nx<<','<<w.ny<<','<<w.length<<','<<w.kind<<"\n";
         });
         write_vtp(batch/"initial.vtp",c,nullptr);
     }
@@ -153,7 +177,8 @@ int execute(const Args& args,fs::path& batch){
                 throw Error(6,"invalid wall sample");
     }
     summary["area_m2"]=area;
-    if(!args.init){
+    if(args.dynamic)evolve(c,args,batch,summary);
+    else if(!args.init){
         Result r=project(c,args.dump);
         auto rep=r.report;
         summary.update({{"unknowns",r.ptr.size()-1},{"nnz",r.ptr.back()},{"iterations",rep.iterations},
