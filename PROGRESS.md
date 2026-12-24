@@ -1,6 +1,15 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-24。当前多步代码版本 `19aafd5`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-24。当前多步代码版本 `b9d7f40`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第二轮算法修正与验收
+
+[完整对照、误差和复现实验](VALIDATION.md) · [算子测试](src/accuracy.hpp) · [四组对照脚本](verification/ablation.py)
+
+- 方块与溃坝采用 regular 近距移位和 verified 判面。保留旧组合与独立开关。新增预测限位、一次梯度、弹道、图扩散和判定复核计数。A100 的溃坝校正限位由 19287 降至 544，标签翻转由 12338 降至 806，压力峰仍未通过验收。
+- A100 及同机参考版 CTest 38/38 通过，Mac 19/19 通过。新溃坝、旋转方块和衰减通道短程 memcheck 均为 0 错误、0 泄漏。A100 回传批次在本机 results/series/b9d7f40。下文 19aafd5 表格是首轮历史基准。
+- 120 s 静水、速度脉冲、8 倍初始振幅驻波、频率比 0.95 晃荡、16000 点稳态通道与正弦衰减非稳态通道均有记录。近共振关闭冲击稳定化后出现速度失稳，非稳态通道的瞬时压降仍有尖峰。
+- Mac 的四组对照统计存放在 results/research/compare1/ablation.csv，图为 results/research/compare.png 和 accuracy.png。A100 新版方块与溃坝目录提供 surface.pvsm、particles.pvsm 和 pressure.pvsm。后续优先检查自由面漏判、小孤团、面积和动量变化、首次冲击壁压以及非稳态开口误差。
 
 ## ParaView 输出
 
@@ -8,7 +17,7 @@
 - 已将原 A100 批次 `19aafd5` 的溃坝首帧和 60 份保存结果按真实时间编成 original.pvd，其余五组旧批次只有首尾。另在 Mac 参考目标按既有粒距、时间步长上限和终点补跑六例。回归末态与原 Mac 结果逐项一致，12 个 PVSM 均已在 ParaView 6.0 重新载入。完整数据和预设保留在本机 `results/paraview/1e3fcfe/`，未提交到 GitHub。
 - [时序输出测试](verification/step_contract.py) 检查时间戳、出口增删前后 ID 和压力坐标、末帧去重及输出频率独立性。
 
-## M3–M6 进展
+## M3–M6 首轮历史进展
 
 | 阶段 | 已实现 | 仍需验证或开发 |
 |---|---|---|

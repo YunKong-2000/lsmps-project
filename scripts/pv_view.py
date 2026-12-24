@@ -83,6 +83,12 @@ def scene(root, name, scalar, src, times, walls, target):
     bar.ComponentTitle=''
     bar.TitleColor=[.09,.14,.2]
     bar.LabelColor=[.09,.14,.2]
+    if scalar=='surface':
+        lut.Annotations=['0','Interior','1','Free surface']
+        lut.IndexedColors=[.09,.36,.56,.98,.24,.08]
+        lut.InterpretValuesAsCategories=1
+        bar.Title='Classification'
+        disp.RenderPointsAsSpheres=0
     stamp=pv.AnnotateTimeFilter(Input=src)
     stamp.Format='t = {time:.3f} s'
     label=pv.Show(stamp,view)
@@ -90,7 +96,10 @@ def scene(root, name, scalar, src, times, walls, target):
     label.Color=[.09,.14,.2]
     label.FontSize=16
     geometry=cfg['geometry']
-    if 'width_m' in geometry:
+    if scalar=='surface' and 'side_m' in geometry:
+        width=height=2.45*geometry['side_m']
+        cx=cy=0
+    elif 'width_m' in geometry:
         width=geometry['width_m']
         height=geometry['height_m']
         cx=width/2;cy=height/2
@@ -116,6 +125,10 @@ def process(root, selection, target):
         walls=pv.XMLPolyDataReader(registrationName='Boundaries', FileName=[str(root/'walls.vtp')])
         walls.UpdatePipeline()
         assert walls.GetDataInformation().GetNumberOfCells()>0
+    if selection=='surface':
+        src,times=read(root,'pressure','surface')
+        scene(root,selection,'surface',src,times,walls,target)
+        return
     for name,scalar in [('particles','speed'),('pressure','p_pa')]:
         if selection and selection!=name: continue
         src,times=read(root,name,scalar)
@@ -125,7 +138,7 @@ def process(root, selection, target):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('directory',type=Path,help='one dynamic directory or parent batch')
-    parser.add_argument('--scene',choices=('particles','pressure'),help='save .pvsm and .png')
+    parser.add_argument('--scene',choices=('particles','pressure','surface'),help='save .pvsm and .png')
     parser.add_argument('--time',type=float)
     args=parser.parse_args()
     base=args.directory.resolve()
