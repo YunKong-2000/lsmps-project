@@ -32,6 +32,7 @@ sync_once() {
         filters+=("--include=*.$ext")
     done
     if [[ $fields == yes ]]; then
+        filters+=('--include=pressure_steps.bin')
         for ext in vtp vtu vtk pvd pvtu pvtp; do filters+=("--include=*.$ext"); done
     fi
     # Pull only. No --delete, --inplace, symlinks, restart files, or code uploads.

@@ -188,6 +188,8 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         throw Error(2,"wall shift experiments require active shifting and a solid wall");
     if(z.confirm && !(z.confirmRadius>z.strong && 2*z.confirmRadius<=c.expanded))
         throw Error(2,"confirmation probe outside neighbor support");
+    if(args.captureFrom&&(!dam||path.empty()||!z.shiftAudit))
+        throw Error(2,"pressure capture requires dam_break output with --shift-audit");
     if(args.cornerAudit&&(!dam||path.empty()))
         throw Error(2,"impact audit requires dam_break output");
     if(args.end>0)z.end=args.end;
@@ -261,6 +263,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         corner.open(path/"corner.csv");
         corner<<std::setprecision(17)<<"step,t,id,dx_h,y_h,fs,old_fs,splash,enclosed,arc,mode,fit,p,div_star,div_pressure,div_after,u_star,v_star,guard,added_wall_bits\n";
     }
+    PressureCapture capture(path,c,args.captureFrom);
     ParticleTrace trace(path,args,c);
     z.trace=trace.enabled;
     auto solver=make_native();
@@ -357,6 +360,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         }
         ++accepted;time+=dt;
         if(std::abs(time-z.end)<=std::max(1e-12*z.end,1.e-5*std::min(z.dtMax,z.end)))time=z.end;
+        capture.record(accepted,time,dt,r);
         dtPrev=normalDt;acc=std::max(newAcc,std::hypot(c.gx,c.gy));
         if(c.name=="hydrostatic"){
             double top=*std::max_element(r.yp.begin(),r.yp.end());

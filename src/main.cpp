@@ -26,6 +26,7 @@ struct Args {
     bool dynamic=false,mms=false;
     std::string shift,shiftWall,surface,traceIds,traceSteps;
     bool cornerAudit=false;
+    double captureFrom=0;
     bool predictShift=false,slideShift=false;
     double adaptiveCap=0,volumeShift=0;
     double scanRadius=0,coneAngle=0,countRatio=0;
@@ -92,6 +93,7 @@ Args parse(int argc,char** argv){
             if(pos!=s.size() || !(args.filter>=0&&args.filter<=1))throw Error(2,"filter must be in [0,1]");
             args.dynamic=true;
         }
+        else if(flag=="--pressure-capture-from"){args.captureFrom=positive();args.dynamic=true;}
         else if(flag=="--predict-shift"){args.predictShift=true;args.dynamic=true;}
         else if(flag=="--slide-shift"){args.slideShift=true;args.dynamic=true;}
         else if(flag=="--adaptive-cap"){args.adaptiveCap=positive();args.dynamic=true;}
@@ -201,6 +203,7 @@ void write_data(const fs::path& root,const Case& c,const Result& r,bool dump){
 }
 }
 #include "trace.hpp"
+#include "pressure_capture.hpp"
 #include "evolve.hpp"
 namespace ls {
 int execute(const Args& args,fs::path& batch){
