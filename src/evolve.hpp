@@ -147,8 +147,18 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     z.wallWeight=args.wallWeight;z.surfaceRows=args.surfaceRows;
     if(!args.surface.empty())z.confirm=args.surface=="verified";
     if(!args.shift.empty()){
-        z.shift=args.shift!="off"; z.regular=args.shift=="regular";
+        z.shift=args.shift!="off";z.tensor=args.shift=="tensor";z.regular=z.tensor||args.shift=="regular";
     }
+    if(!args.shiftWall.empty()){
+        z.protectWall=args.shiftWall=="guarded";
+        z.unilateral=z.protectWall||args.shiftWall=="unilateral";
+    }
+    if(args.tensorGain>=0){
+        if(!z.tensor)throw Error(2,"--tensor-gain requires --shift tensor");
+        z.tensorGain=args.tensorGain;
+    }
+    if((z.tensor||z.unilateral)&&(!z.shift||!z.lambda||!(z.openTank||z.channel)))
+        throw Error(2,"wall shift experiments require active shifting and a solid wall");
     if(z.confirm && !(z.confirmRadius>z.strong && 2*z.confirmRadius<=c.expanded))
         throw Error(2,"confirmation probe outside neighbor support");
     if(args.end>0)z.end=args.end;
@@ -164,8 +174,10 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         });
         auto active=J::parse(c.json);
         active["end_s"]=z.end;
-        active["shift"]["mode"]=z.regular?"regular":z.shift?"zoned":"off";
+        active["shift"]["mode"]=z.tensor?"tensor":z.regular?"regular":z.shift?"zoned":"off";
         active["shift"]["repulsion"]=z.repulsion;
+        active["shift"]["wall"]=z.protectWall?"guarded":z.unilateral?"unilateral":"locked";
+        active["shift"]["tensor_gain"]=z.tensorGain;
         active["spatial"]["surface_mode"]=z.confirm?"verified":"legacy";
         active["spatial"]["confirm_radius_over_dp"]=z.confirmRadius;
         active["output"]["field_period_s"]=z.period;
@@ -191,7 +203,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(!path.empty()){
         for(auto* o:{&stats,&probe,&attempts}){o->exceptions(std::ios::badbit|std::ios::failbit);*o<<std::setprecision(17);}
         stats.open(path/"steps.csv");probe.open(path/"probes.csv");attempts.open(path/"attempts.csv");
-        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected,pair_delta_E,pressure_div_rms,linear_before,linear_after,repair_iters,repair_converged,repair_skipped,repair_max_dv,repair_delta_E,repair_div_rms,splash_count,splash_enter,splash_leave,rank_pressure,rank_velocity,ridge_count,type_b_rows,coupled_rows,ddc_rows,smooth_rows,type_b_fallback,gradient_fallback,smooth_skipped\n";
+        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected,pair_delta_E,pressure_div_rms,linear_before,linear_after,repair_iters,repair_converged,repair_skipped,repair_max_dv,repair_delta_E,repair_div_rms,splash_count,splash_enter,splash_leave,rank_pressure,rank_velocity,ridge_count,type_b_rows,coupled_rows,ddc_rows,smooth_rows,type_b_fallback,gradient_fallback,smooth_skipped,tensor_sites,wall_away_count,coverage_stops\n";
         probe<<"t,quantity,position,value,wet\n";
         attempts<<"step,t,dt,attempt,status,reason\n";
         fs::create_directories(path/"fields");
@@ -358,7 +370,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                      <<','<<fix.skipped<<','<<fix.maxChange<<','<<fix.energy<<','<<std::sqrt(repairDiv/m)
                      <<','<<ns<<','<<enter<<','<<leave<<','<<np<<','<<nv<<','<<nr;
                 for(int count:opCounts)stats<<','<<count;
-                stats<<'\n';
+                stats<<','<<r.tensorSites<<','<<r.wallDepartures<<','<<r.coverageStops<<'\n';
             }
             if(accepted%z.flush==0||last){stats.flush();probe.flush();}
             if(scheduled){
@@ -401,7 +413,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     summary.update({{"predictor_clipped",limited},{"linear_gradient",linear},{"ballistic",ballistic},
                     {"graph_rows",rescue},{"arc_rejected",discarded},
                     {"surface_mode",z.confirm?"verified":"legacy"},{"impact_limiter",z.rough},
-                    {"shift_mode",z.regular?"regular":z.shift?"zoned":"off"}});
+                    {"tensor_gain",z.tensorGain},{"wall_shift",z.protectWall?"guarded":z.unilateral?"unilateral":"locked"},{"shift_mode",z.tensor?"tensor":z.regular?"regular":z.shift?"zoned":"off"}});
     if(c.name=="hydrostatic")summary["max_discrete_pressure_error"]=maxPressureError;
     if(f.x.size()+ports.out!=initialN+ports.in)throw Error(6,"particle balance failure");
     if(args.check && c.name=="hydrostatic" && (peakSpeed>1e-5||maxPressureError>1.e-4))

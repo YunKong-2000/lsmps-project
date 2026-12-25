@@ -1,5 +1,6 @@
 #pragma once
 #include "fit.hpp"
+#include "tensor_shift.hpp"
 
 namespace ls {
 // Discretize the two probe circles with the same 32 directions. Wall
@@ -336,10 +337,21 @@ void redistribute(const Case& c,Result& r){
     double n0=0;
     for(int i=-8;i<=8;++i)for(int j=-8;j<=8;++j)
         if(i||j)n0+=norm_weight(std::hypot(i,j),st.base);
+    Buffer<Release> proposals(z.tensor&&z.tensorGain>0?n:0);
+    auto sites=proposals.p;
+    if(sites)each(n,LS_FOR(int i){
+        sites[i]=fs[i]||st.detached(i)?Release{}:wall_release(st,i,z);
+    });
+    I selectedSites(sites?n:0);auto chosen=selectedSites.p;
+    I owners(z.protectWall?q.total-n:0),blocked(z.protectWall?n:0);
+    auto witness=owners.p,stop=blocked.p;
+    if(witness)wall_witnesses(st,witness);
     D dx(n),dy(n),du(n),dv(n),oldU(r.u),oldV(r.v);
     auto sx=dx.p,sy=dy.p,au=du.p,av=dv.p,u=oldU.p,v=oldV.p;
     each(n,LS_FOR(int i){
         sx[i]=sy[i]=au[i]=av[i]=0;
+        if(chosen)chosen[i]=0;
+        if(stop)stop[i]=0;
         double x=q.x[i],y=q.y[i];
         if(z.channel && (x<st.base*h||z.width-x<st.base*h))return;
         if(fs[i] && ex[i]==0 && ey[i]==0)return;
@@ -366,6 +378,11 @@ void redistribute(const Case& c,Result& r){
                 ax+=factor*rx;ay+=factor*ry;
             }
         }
+        bool active=selected(st,i,sites);
+        if(active){
+            ax+=h*z.tensorGain*sites[i].x;
+            ay+=h*z.tensorGain*sites[i].y;
+        }
         if(fs[i]){
             double dn=ax*ex[i]+ay*ey[i];
             ax-=dn*ex[i];ay-=dn*ey[i];
@@ -373,13 +390,14 @@ void redistribute(const Case& c,Result& r){
         bool wx=z.openTank&&y<=z.height&&fmin(x,z.width-x)<h;
         bool wy=(z.openTank||z.channel)&&(y<h||(z.channel&&z.height-y<h));
         if(fs[i]&&(wx||wy))return;
-        if(wx)ax=0;
-        if(wy)ay=0;
+        project_wall_shift(ax,ay,x,y,wx,wy,z);
         double f=z.cap*h/fmax(z.cap*h,hypot(ax,ay));
         ax*=f;ay*=f;
         if(clearance(z,x+ax,y+ay)<.05*h)return;
+        if(witness&&!retains_coverage(st,i,witness,ax,ay)){stop[i]=1;return;}
         double a[5],b[5];
         if(!velocity_fit(st,i,st.base,u,v,z,0,a)||!velocity_fit(st,i,st.base,u,v,z,1,b))return;
+        if(active)chosen[i]=1;
         sx[i]=ax;sy[i]=ay;
         au[i]=(a[0]*ax+a[1]*ay)/h;
         av[i]=(b[0]*ax+b[1]*ay)/h;
@@ -396,12 +414,19 @@ void redistribute(const Case& c,Result& r){
             double d=fmin(.55*h,hypot(x,y));
             if(hypot(x+sx[i],y+sy[i])<d || hypot(x+sx[i]-sx[j],y+sy[i]-sy[j])<d)allow=false;
         }
+        if(chosen&&!allow)chosen[i]=0;
         xx[i]=q.x[i]+(allow?sx[i]:0);yy[i]=q.y[i]+(allow?sy[i]:0);
         uu[i]=u[i]+(allow?au[i]:0);vv[i]=v[i]+(allow?av[i]:0);
     });
     auto newX=X.host(),newY=Y.host(),newU=U.host(),newV=V.host();
+    if(chosen)for(int site:selectedSites.host())r.tensorSites+=site;
+    if(stop)for(int v:blocked.host())r.coverageStops+=v;
     double mx=0,my=0;
     for(int i=0;i<n;++i){
+        double x=r.x[i],y=r.y[i];
+        if((z.openTank&&y<=z.height&&((x<h&&newX[i]>x)||(z.width-x<h&&newX[i]<x)))||
+           ((z.openTank||z.channel)&&y<h&&newY[i]>y)||
+           (z.channel&&z.height-y<h&&newY[i]<y))++r.wallDepartures;
         double mass=c.rho*c.cloud.area[i];
         r.shiftMax=std::max(r.shiftMax,std::hypot(newX[i]-r.x[i],newY[i]-r.y[i]));
         mx+=mass*(newU[i]-r.u[i]);my+=mass*(newV[i]-r.v[i]);

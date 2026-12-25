@@ -34,7 +34,8 @@ struct Settings {
     double width=0,height=0,depth=0,omega=0,amplitude=0,inlet=0,outlet=0,period=0;
     int run=3,retries=4,flush=10,stride=1;
     double filter=.1,confirmRadius=1.25,repulsion=.25;
-    bool confirm=false,regular=false;
+    bool confirm=false,regular=false,tensor=false,unilateral=false,protectWall=false;
+    double tensorGain=.02;
     double mode0=0,modeNow=0,modeNext=0;
     double viscosityPair=0;
     int projectionIters=0;
@@ -85,6 +86,7 @@ struct Result {
     double pairDE=0;
     Report report;
     int expanded=0,risks=0,lowOrder=0,contacts=0;
+    int tensorSites=0,wallDepartures=0,coverageStops=0;
     double shiftMax=0,shiftEnergy=0,impulse=0,minGap=0,shiftMomentum=0;
     Ind splash,fitStatus,operators;
     Vec localDU,localDV,ddcScale,smoothDU,smoothDV;

@@ -26,6 +26,8 @@
   },
   "shift": {
     "mode": "off",
+    "wall": "locked",
+    "tensor_gain": 0.02,
     "repulsion": 0.25,
     "lambda": 0.005,
     "limit_over_dp": 0.01

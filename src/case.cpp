@@ -56,7 +56,7 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
                "arc_radii_over_dp","bias_warning","lap_ratio_warning","surface_mode","confirm_radius_over_dp","impact_limiter"});
     fields(time,{"cfl","viscous_factor","acceleration_factor","max_growth","max_retries"});
     fields(ppe,{"rtol","atol_scaled_rms","max_iterations","recompute_every"});
-    fields(j.at("shift"),{"mode","lambda","limit_over_dp","repulsion"});
+    fields(j.at("shift"),{"mode","lambda","limit_over_dp","repulsion","wall","tensor_gain"});
     fields(j.at("output"),{"stats_every_steps","flush_every_steps","field_period_s"});
     std::set<std::string> geometry{"width_m","height_m","water_depth_m"};
     if(square) geometry={"side_m","omega_rad_s"};
@@ -188,8 +188,16 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     if(sp.contains("confirm_radius_over_dp"))z.confirmRadius=number(sp,"confirm_radius_over_dp");
     z.bias=number(sp,"bias_warning"); z.ratio=number(sp,"lap_ratio_warning");
     const auto& shift=j.at("shift");
-    require(shift.at("mode")=="off" || shift.at("mode")=="zoned" || shift.at("mode")=="regular","invalid shift mode");
-    z.regular=shift.at("mode")=="regular";
+    require(shift.at("mode")=="off" || shift.at("mode")=="zoned" || shift.at("mode")=="regular" || shift.at("mode")=="tensor","invalid shift mode");
+    z.tensor=shift.at("mode")=="tensor";
+    z.regular=z.tensor||shift.at("mode")=="regular";
+    if(shift.contains("wall")){
+        require(shift.at("wall")=="locked"||shift.at("wall")=="unilateral"||shift.at("wall")=="guarded","invalid shift wall");
+        z.protectWall=shift.at("wall")=="guarded";
+        z.unilateral=z.protectWall||shift.at("wall")=="unilateral";
+    }
+    if(shift.contains("tensor_gain"))z.tensorGain=number(shift,"tensor_gain",false);
+    require(z.tensorGain>=0&&z.tensorGain<=.2,"invalid tensor gain");
     z.shift=shift.at("mode")!="off";
     if(shift.contains("repulsion"))z.repulsion=number(shift,"repulsion");
     require(z.repulsion<=.5,"invalid repulsion");

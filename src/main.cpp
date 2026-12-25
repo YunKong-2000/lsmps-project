@@ -24,7 +24,8 @@ struct Args {
     bool coupled=false,typeB=false,ddc=false,smooth=false;
     int steps=0;
     bool dynamic=false,mms=false;
-    std::string shift,surface,traceIds,traceSteps;
+    std::string shift,shiftWall,surface,traceIds,traceSteps;
+    double tensorGain=-1;
 };
 Args parse(int argc,char** argv){
     Args args;
@@ -92,7 +93,14 @@ Args parse(int argc,char** argv){
         }
         else if(flag=="--shift"){
             args.shift=value();
-            if(args.shift!="off" && args.shift!="zoned" && args.shift!="regular")throw Error(2,"invalid shift mode");
+            if(args.shift!="off" && args.shift!="zoned" && args.shift!="regular"&&args.shift!="tensor")throw Error(2,"invalid shift mode");
+        }else if(flag=="--wall-shift"){
+            args.shiftWall=value();args.dynamic=true;
+            if(args.shiftWall!="locked"&&args.shiftWall!="unilateral"&&args.shiftWall!="guarded")throw Error(2,"invalid shift wall");
+        }else if(flag=="--tensor-gain"){
+            auto s=value();size_t pos;
+            args.tensorGain=std::stod(s,&pos);args.dynamic=true;
+            if(pos!=s.size()||!(args.tensorGain>=0&&args.tensorGain<=.2))throw Error(2,"invalid tensor gain");
         }else if(flag=="--steps"){
             double count=positive();
             if(std::floor(count)!=count||count>1e9)throw Error(2,"invalid step count");

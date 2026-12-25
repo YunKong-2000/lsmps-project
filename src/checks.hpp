@@ -196,7 +196,57 @@ inline void test_splash(){
     if(labels(.08)!=Ind{0,0,0,0,0,1}||labels(.05)!=Ind(6,0))
         throw Error(6,"thin arm or splash reentry classification failed");
 }
+// Curvature is independent of pair ordering and rotates with the wall.
+// With d=.7 the soft normal has eigenvalue -2*(.98/.7-1)=-.8.
+inline void test_tensor_shift(){
+    I flag(8);
+    auto bad=flag.p;
+    each(8,LS_FOR(int i){
+        double a=.37*i,nx=cos(a),ny=sin(a),x,y;
+        ContactTensor T{};
+        T.add(-.7*ny,.7*nx);T.add(.7*ny,-.7*nx);
+        double s=T.release(nx,ny,x,y);
+        bad[i]=!(fabs(s-.8)<1.e-12&&fabs(x-nx)<1.e-12&&fabs(y-ny)<1.e-12);
+        T.add(.7*nx,.7*ny);T.add(-.7*nx,-.7*ny);
+        if(T.release(nx,ny,x,y)!=0)bad[i]=2;
+        Settings z{};z.width=z.height=10;z.unilateral=z.channel=true;
+        bool left=(i&1),bottom=(i&2),inward=(i&4);
+        x=(left==inward)?1.:-1.;y=(bottom==inward)?1.:-1.;
+        project_wall_shift(x,y,left?.5:9.5,bottom?.5:9.5,true,true,z);
+        if(fabs(x)!=int(inward)||fabs(y)!=int(inward))bad[i]=3;
+    });
+    check_status(flag,"tensor direction or wall cone");
+
+    // Stationary compressed patch. Only the near-wall column is compressed.
+    Case c{};
+    c.h=1;c.rho=1;
+    auto& z=c.cfg;z.openTank=z.shift=z.regular=z.tensor=z.confirm=true;
+    z.width=12;z.height=14;z.cap=.01;z.lambda=.005;
+    c.cloud.segments.push_back({0,0,0,14});
+    for(int i=0;i<14;++i)c.cloud.walls.push_back({0,i+.5,-1,0,1,0});
+    Result initial{};
+    for(int j=0;j<17;++j){
+        initial.x.push_back(.6);initial.y.push_back(.5+.75*j);
+    }
+    for(int i=0;i<8;++i)for(int j=0;j<13;++j){
+        initial.x.push_back(1.9+i);initial.y.push_back(.5+j);
+    }
+    int n=int(initial.x.size());
+    initial.surface.assign(n,0);initial.splash.assign(n,0);
+    initial.u.assign(n,0);initial.v.assign(n,0);c.cloud.area.assign(n,1);
+    Result locked=initial;redistribute(c,locked);
+    z.unilateral=z.protectWall=true;
+    Result released=initial;redistribute(c,released);
+    int count=0;
+    for(int i=0;i<17;++i){
+        if(locked.x[i]!=initial.x[i]||released.x[i]<initial.x[i])throw Error(6,"wall cone violation");
+        count+=released.x[i]>initial.x[i];
+    }
+    if(!count||count==17||released.shiftMax>z.cap+1.e-12||released.shiftEnergy!=0)
+        throw Error(6,"compressed layer did not separate locally");
+}
 void self_test(){
+    test_tensor_shift();
     test_splash();
     test_pair();
     test_cloud(false,false);
