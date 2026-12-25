@@ -24,7 +24,9 @@ exe=build/mac/lsmps_reference
 | `--steps N` | 最多接受 N 个物理步，N>1 自动启用动态模式。与终点并用时取先到者 |
 | `--end T` | 覆盖物理终点并启用动态模式。最后一步截短 |
 | `--dt-max DT` | 时间步上限，还受速度、黏性、加速度和上步增长率限制 |
-| `--shift off`、`zoned` 或 `regular` | 关闭、原分区移位、分区移位加近距排斥。方块与溃坝默认 regular |
+| `--shift off`、`zoned`、`regular` 或 `tensor` | 关闭、分区移位、分区加近距排斥、在 regular 上增加近壁张量项。方块与溃坝默认 regular |
+| `--wall-shift locked`、`unilateral` 或 `guarded` | 近壁法向锁定、单侧投影、单侧投影加湿壁覆盖保护。默认 locked |
+| `--tensor-gain G` | 仅用于 tensor，范围 0 至 0.2，默认 0.02。建议同时查看[小增益对照](TENSOR_SHIFT.md)，新选项仅适用于有壁且启用移位的算例 |
 | `--surface legacy` 或 `--surface verified` | 使用原 ARC 或再加较宽支撑复核。方块与溃坝默认 verified |
 | `--accuracy` | 独立运行压力、梯度及拉普拉斯制造解测试，不要求算例名 |
 | `--filter F` | 0 至 1 的速度正则化系数，0 关闭。溃坝或 compatible 只允许 0。此选项启用动态模式 |

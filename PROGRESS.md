@@ -1,6 +1,14 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-25。当前多步求解器版本 `b3b4587`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-25。当前多步求解器版本 `1846ebb`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第六轮　张量移位与单侧壁约束
+
+[推导和实验报告](TENSOR_SHIFT.md) · [算法](src/tensor_shift.hpp) · [六组动态对照](verification/tensor_study.py) · [固定点云](verification/frozen_shift.py)
+
+- 新增 `--shift tensor`、`--wall-shift unilateral|guarded` 和 `--tensor-gain`，保持默认方案和 PPE 不变。Mac 27/27，服务器 CUDA 与参考后端共 54/54，自测显存检查通过。
+- A100 6.25 mm 在约 0.60 s 的贴壁最近邻距离中位数依次为原 0.604h、单侧 0.690h、仅张量 0.605h、联合 0.917h、联合加保护 0.920h。未保护的联合组 0.614 s 触发速度保护。保护组在检查时刻仍有一处短暂的壁支撑缺口。
+- 保护加 0.005 增益在约 0.625 s 提高到 0.909h，检查的左下壁样本均有支撑，冲击峰值下降但冲量升高，延长运行于 0.669 s 越顶。几何改善可以跨粒距复现，压力精度和长期稳定性无统一改善。数据在本机 `results/series/1846ebb` 及 `results/tensor`。
 
 ## 左壁第一列移位核查
 
