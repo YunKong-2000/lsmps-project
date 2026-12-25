@@ -63,7 +63,6 @@ void write_pressure(const fs::path& path,const std::vector<std::uint64_t>& ids,c
             array("Float64","smooth_du",r.smoothDU);array("Float64","smooth_dv",r.smoothDV);
         }
         array("Float64","ddc_scale",r.ddcScale);
-        if(!r.enclosed.empty())array("Int32","corner_enclosed",r.enclosed);
         array("Int32","arc_candidate",r.provisional);
         array("UInt32","arc_mask",r.arcs);array("Float64","bias",r.bias);
         array("Float64","lap_ratio",r.ratio);array("Float64","div_pressure",r.divPressure);

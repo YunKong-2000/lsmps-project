@@ -2,7 +2,6 @@
 #include "impact.hpp"
 #include "compatible.hpp"
 #include "local.hpp"
-#include "corner.hpp"
 #include <iomanip>
 
 namespace ls {
@@ -137,15 +136,6 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     if(z.dynamic) regularize(st,u,v,z);
     double pairDE=dissipate(st,u,v,z.viscosityPair,dt,std::sqrt(P/rho),rho);
     traces(st,u,v,z.channel,z.rough);
-    Buffer<CornerGas> gas(z.cornerRadius>0?1:0);
-    I excluded(gas.p?n:0);
-    auto outside=gas.p;auto pocket=excluded.p;
-    Buffer<unsigned> added(z.cornerSupport?1:0);
-    auto extra=added.p;auto wetMask=wet.p;
-    if(outside)each(1,LS_FOR(int){
-        outside->build(st,z.width,z.cornerRadius);
-        if(extra)*extra=outside->extend_wall(st,z.width,wetMask);
-    });
     I prior(f.surface),surface(f.surface),active(n),row(n+1),flags(n),retry(n),danger(n),fallback(n);
     Buffer<unsigned> open(n);
     D bias(n),ratio(n);
@@ -165,7 +155,6 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     });
     each(n,LS_FOR(int i){
         fail[i]=0;again[i]=0;fit[i]=0;
-        if(pocket)pocket[i]=0;
         if(!z.splash)detached[i]=0;
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
@@ -203,10 +192,6 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
             unsigned pass=confirm_arc(st,i,arcs[i],z,dirs);
             if(!pass && ok)mask[i]=0;
             if(pass)arcs[i]=pass;
-        }
-        if(outside&&mask[i]&&ok&&outside->enclosed((z.width-x[i])/h,y[i]/h,arcs[i],z.confirmRadius,dirs)){
-            pocket[i]=1;
-            if(z.correctCorner)mask[i]=0;
         }
         risk[i]=warn&&!mask[i];
         if(!ok||(z.dynamic&&risk[i])){
@@ -444,8 +429,6 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     if(!z.dynamic)out.divPressure=out.divAfter;
     if(!z.projectionIters&&!z.smooth)out.divRepair=out.divPressure;
     out.operators=opFlags.host();out.ddcScale=opScale.host();out.localDU=localX.host();out.localDV=localY.host();
-    if(pocket)out.enclosed=excluded.host();
-    if(extra)out.addedWallBits=added.at(0);
     out.splash=spray.host();out.fitStatus=fitFlags.host();
     out.surface=surface.host();
     out.normalFlux=flux.host();

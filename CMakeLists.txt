@@ -42,8 +42,8 @@ function(register_tests target)
     add_test(NAME ${target}.remap COMMAND ${target} --case dam_break --dp .0125 --dt-max .00025
              --steps 90 --splash --shift tensor --wall-shift guarded --tensor-gain .005
              --remap mechanical --shift-time .0005 --shift-audit --check)
-    add_test(NAME ${target}.corner COMMAND ${target} --case dam_break --dp .025 --dt-max .001
-             --steps 12 --splash --corner-check --check)
+    add_test(NAME ${target}.clearance COMMAND ${target} --case dam_break --dp .025 --dt-max .001
+             --steps 12 --splash --shift regular --wall-shift clearance --check)
     add_test(NAME ${target}.wall_model COMMAND ${target} --case dam_break --dp .0125 --dt-max .0005
              --steps 100 --splash --shift tensor --wall-shift clearance --continuous-wall --check)
     add_test(NAME ${target}.wall_static COMMAND ${target} --case hydrostatic --dp .03125 --dt-max .005
