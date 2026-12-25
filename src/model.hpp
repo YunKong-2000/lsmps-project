@@ -19,7 +19,7 @@ struct Wall {
 struct Segment { double ax,ay,bx,by; };
 struct Cloud {
     Vec x,y,u,v,area;
-    Ind surface;
+    Ind surface,splash;
     std::vector<std::uint64_t> id;
     std::vector<Wall> walls;
     std::vector<Segment> segments;
@@ -40,6 +40,7 @@ struct Settings {
     int projectionIters=0;
     double wallWeight=.25;
     bool surfaceRows=true;
+    bool splash=false,rankRepair=false;
     bool trace=false;
     bool rough=false;
     bool dynamic=false,shift=false,slip=false,channel=false,openTank=false;
@@ -84,6 +85,7 @@ struct Result {
     Report report;
     int expanded=0,risks=0,lowOrder=0,contacts=0;
     double shiftMax=0,shiftEnergy=0,impulse=0,minGap=0,shiftMomentum=0;
+    Ind splash,fitStatus;
     Ind surface,risk,order,guard,provisional;
     Vec bias,ratio,normalFlux;
     std::vector<unsigned> arcs;

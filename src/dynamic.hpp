@@ -31,7 +31,7 @@ LS_HD inline unsigned exposure(Stencil st,int i,double radius,const Directions& 
     double R=st.h*radius;
     unsigned mask=~0u;
     for(int k=st.off[i];k<st.off[i+1] && mask;++k){
-        int j=st.idx[k]; if(j>=q.fluid)continue;
+        int j=st.idx[k]; if(j>=q.fluid||st.detached(j))continue;
         double dx=q.x[j]-q.x[i],dy=q.y[j]-q.y[i],r2=dx*dx+dy*dy;
         if(r2>4*R*R)continue;
         for(int a=0;a<32;++a)if(2*R*(dx*d.x[a]+dy*d.y[a])>=r2-1.e-12*R*R) mask&=~(1u<<a);
@@ -49,13 +49,35 @@ LS_HD inline unsigned confirm_arc(Stencil st,int i,unsigned bits,Settings z,cons
     unsigned open=bits & exposure(st,i,z.confirmRadius,d);
     return starts(open,2)?open:0;
 }
+// Bounded component search in the visible fluid adjacency at R_exp.
+// Stop on discovering a fifth vertex. A long, thin connected arm cannot
+// become spray just because the end particle has only one neighbor.
+LS_HD inline int small_component(Stencil st,int i){
+    int ids[4]={i},count=1;
+    for(int l=0;l<count;++l){
+        int a=ids[l];
+        for(int k=st.off[a];k<st.off[a+1];++k){
+            int j=st.idx[k];
+            if(j>=st.q.fluid)continue;
+            int b=0;
+            while(b<count&&ids[b]!=j)++b;
+            if(b<count)continue;
+            if(count==4)return 0;
+            ids[count++]=j;
+        }
+    }
+    return count;
+}
+inline void classify_splash(Stencil st,int* labels){
+    each(st.q.fluid,LS_FOR(int i){labels[i]=small_component(st,i);});
+}
 inline void wet_samples(Stencil st,int* wet){
     // Distances to the fluid are evaluated locally, including at an advancing toe.
     each(st.q.total-st.q.fluid,LS_FOR(int s){
         int i=st.q.fluid+s;
         bool hit=st.wall[s].kind!=0;
         for(int k=st.off[i];k<st.off[i+1]&&!hit;++k){
-            int j=st.idx[k];if(j>=st.q.fluid)continue;
+            int j=st.idx[k];if(j>=st.q.fluid||st.detached(j))continue;
             double dx=st.q.x[i]-st.q.x[j],dy=st.q.y[i]-st.q.y[j];
             hit=dx*dx+dy*dy<1.15*1.15*st.h*st.h;
         }
@@ -199,10 +221,17 @@ inline void add_viscosity(const Case& c,double* u,double* v){
     if(!z.nu)return;
     Geometry g(c,c.cloud.x,c.cloud.y);
     auto st=g.stencil;
+    I spray(z.splash?st.q.fluid:0);
+    if(z.splash){
+        classify_splash(st,spray.p);
+        st.splash=spray.p;
+        wet_samples(st,g.wet.p);
+    }
     D du(st.q.fluid),dv(st.q.fluid);
     auto a=du.p,b=dv.p;
     double factor=2*c.dt*z.nu/(c.h*c.h);
     each(st.q.fluid,LS_FOR(int i){
+        if(st.detached(i)){a[i]=b[i]=0;return;}
         double coef[5];
         for(int d=0;d<2;++d){
             bool ok=velocity_fit(st,i,st.base,u,v,z,d,coef)||velocity_fit(st,i,st.expanded,u,v,z,d,coef);
@@ -287,8 +316,10 @@ void redistribute(const Case& c,Result& r){
     Directions dir=directions();
     I surf(n);D nx(n),ny(n);
     auto fs=surf.p;auto ex=nx.p,ey=ny.p;
+    I splash(r.splash);st.splash=z.splash?splash.p:nullptr;
     auto tagged=Buffer<int>(r.surface);auto was=tagged.p;
     each(n,LS_FOR(int i){
+        if(st.detached(i)){fs[i]=1;ex[i]=ey[i]=0;return;}
         unsigned bits=z.channel?0:exposure(st,i,z.strong,dir);
         if(!z.channel&&was[i]&&!starts(bits,z.run))bits=exposure(st,i,z.weak,dir);
         bits=confirm_arc(st,i,bits,z,dir);
@@ -315,11 +346,11 @@ void redistribute(const Case& c,Result& r){
         double cutoff=st.base;
         if(!fs[i])for(int k=st.off[i];k<st.off[i+1];++k){
             int j=st.idx[k];
-            if(j<n && fs[j])cutoff=fmin(cutoff,hypot(x-q.x[j],y-q.y[j])/h+.1);
+            if(j<n && !st.detached(j) && fs[j])cutoff=fmin(cutoff,hypot(x-q.x[j],y-q.y[j])/h+.1);
         }
         double ax=0,ay=0;
         for(int k=st.off[i];k<st.off[i+1];++k){
-            int j=st.idx[k];if(j>=n)continue;
+            int j=st.idx[k];if(j>=n||st.detached(j))continue;
             double rx=(x-q.x[j])/h,ry=(y-q.y[j])/h,dist=hypot(rx,ry);
             if(dist>cutoff||dist<1.e-10)continue;
             double t=norm_weight(dist,st.base)/(dist*dist);
@@ -328,7 +359,7 @@ void redistribute(const Case& c,Result& r){
         ax*=z.lambda*2*h/n0;ay*=z.lambda*2*h/n0;
         if(z.regular){
             for(int k=st.off[i];k<st.off[i+1];++k){
-                int j=st.idx[k];if(j>=n)continue;
+                int j=st.idx[k];if(j>=n||st.detached(j))continue;
                 double rx=x-q.x[j],ry=y-q.y[j],dist=hypot(rx,ry);
                 if(dist>=.98*h||dist<1.e-10*h)continue;
                 double factor=z.repulsion*(.98*h-dist)/dist;

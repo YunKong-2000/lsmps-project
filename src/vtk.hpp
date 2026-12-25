@@ -35,6 +35,7 @@ void write_vtp(const fs::path& path,const Case& c,const Result* r){
         const Vec& u=r?r->u:f.u;
         const Vec& v=r?r->v:f.v;
         array("UInt64","id",f.id);array("Int32","surface",f.surface);
+        array("Int32","splash_size",f.splash.empty()?Ind(f.x.size(),0):f.splash);
         array("Float64","area",f.area);array("Float64","u",u);array("Float64","v",v);
         Vec speed(u.size());
         o<<"<DataArray type=\"Float64\" Name=\"velocity\" NumberOfComponents=\"3\" format=\"ascii\">\n";
@@ -51,6 +52,7 @@ void write_pressure(const fs::path& path,const std::vector<std::uint64_t>& ids,c
         array("UInt64","id",ids);array("Float64","p_pa",r.pressure);
         array("Int32","surface",r.surface);array("Int32","risk",r.risk);
         array("Int32","stencil_mode",r.order);array("Int32","predictor_clipped",r.guard);
+        array("Int32","splash_size",r.splash);array("Int32","fit_status",r.fitStatus);
         array("Int32","arc_candidate",r.provisional);
         array("UInt32","arc_mask",r.arcs);array("Float64","bias",r.bias);
         array("Float64","lap_ratio",r.ratio);array("Float64","div_pressure",r.divPressure);

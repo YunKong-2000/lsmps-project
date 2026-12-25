@@ -20,6 +20,7 @@ struct Args {
     std::string projection;
     int projectionIters=16;
     bool surfaceRows=true;
+    bool splash=false,rankRepair=false;
     int steps=0;
     bool dynamic=false,mms=false;
     std::string shift,surface,traceIds,traceSteps;
@@ -55,6 +56,8 @@ Args parse(int argc,char** argv){
             args.projection=value();args.dynamic=true;
             if(args.projection!="standard"&&args.projection!="compatible")throw Error(2,"invalid projection");
         }
+        else if(flag=="--splash"){args.splash=true;args.dynamic=true;}
+        else if(flag=="--rank-repair"){args.rankRepair=true;args.dynamic=true;}
         else if(flag=="--interior-only"){args.surfaceRows=false;args.dynamic=true;}
         else if(flag=="--projection-iters"){
             double v=positive();

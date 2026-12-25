@@ -38,7 +38,18 @@ struct Stencil {
     const int *off,*idx;
     double h,base,expanded,wetHeight=1.e300;
     const int* wet=nullptr;
+    const int *splash=nullptr,*fitStatus=nullptr;
+    LS_HD bool detached(int j) const {
+        return splash && j<q.fluid && splash[j]!=0;
+    }
+    LS_HD bool ridge(int i) const {return fitStatus && (fitStatus[i]&4);}
+    // Penalize curvature only. A genuinely missing first derivative must
+    // still fail the factorization. Pressure and D use the same rule.
+    LS_HD void stabilize(int i,Fit<5>& f,double sum) const {
+        if(ridge(i))for(int d=2;d<5;++d)f.a[d][d]+=1.e-3*sum;
+    }
     LS_HD double observation(int i,int j,double radius,bool flux,double* B) const {
+        if(detached(j))return 0.;
         // M2 knows the flat initial waterline. Do not use dry side-wall
         // constraints above it, even when their samples are inside the ball.
         if(j>=q.fluid && (q.y[j]>wetHeight || (wet && !wet[j-q.fluid]))) return 0;
@@ -59,7 +70,7 @@ struct Stencil {
         Fit<3> m{};
         double a[3]{},b[3]{};
         for(int k=off[i];k<off[i+1];++k){
-            int j=idx[k]; if(j>=q.fluid) continue;
+            int j=idx[k]; if(j>=q.fluid||detached(j)) continue;
             double x=(q.x[j]-q.x[i])/h,y=(q.y[j]-q.y[i])/h;
             double t=1-sqrt(x*x+y*y)/rad;
             if(t<=0) continue;
@@ -73,12 +84,14 @@ struct Stencil {
         return true;
     }
     LS_HD bool factor(int i,double rad,bool flux,Fit<5>& f) const {
+        double sum=0;
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
             double B[5];
             double w=observation(i,j,rad,flux,B);
-            if(w>0) f.add(B,w);
+            if(w>0){f.add(B,w);sum+=w;}
         }
+        stabilize(i,f,sum);
         return f.factor();
     }
     // Derivative coefficients are dimensionless; known Neumann data use h*q.
@@ -97,7 +110,7 @@ struct Stencil {
             }
             lx[k]=ax; ly[k]=ay; lap[k]=b;
         }
-        for(int d=0;d<5;++d){
+        for(int d=0;d<(ridge(i)?2:5);++d){
             if(!(fabs(check[0][d]-(d==0))<=1.e-8 && fabs(check[1][d]-(d==1))<=1.e-8 &&
                 fabs(check[2][d]-2*(d==2||d==4))<=1.e-8)) return false;
         }
@@ -105,14 +118,15 @@ struct Stencil {
     }
     LS_HD bool divergence(int i,double rad,const double* u,const double* v,double& div) const {
         Fit<5> f{};
-        double a[5]{},b[5]{};
+        double a[5]{},b[5]{},sum=0;
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
             double B[5],w=observation(i,j,rad,false,B);
             if(w<=0) continue;
-            f.add(B,w);
+            f.add(B,w);sum+=w;
             for(int d=0;d<5;++d){a[d]+=w*B[d]*(u[j]-u[i]);b[d]+=w*B[d]*(v[j]-v[i]);}
         }
+        stabilize(i,f,sum);
         if(!f.factor()) return false;
         f.solve(a);f.solve(b);
         div=(a[0]+b[1])/h;

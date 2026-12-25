@@ -89,7 +89,7 @@ struct ConstraintData {
                 revIndex[k]=r;
             }
             if(i<n){
-                if(surface[i]&&!freeRows)return;
+                if(st.detached(i)||(surface[i]&&!freeRows))return;
                 double radius=retry[i]?st.expanded:st.base;
                 Fit<5> f{};
                 if(!st.factor(i,radius,false,f)){
@@ -114,7 +114,7 @@ struct ConstraintData {
                 double R=pass?st.expanded:st.base;
                 Fit<3> f{};
                 for(int k=st.off[i];k<st.off[i+1];++k){
-                    int j=st.idx[k];if(j>=n)continue;
+                    int j=st.idx[k];if(j>=n||st.detached(j))continue;
                     double a=(st.q.x[j]-st.q.x[i])/st.h,b=(st.q.y[j]-st.q.y[i])/st.h;
                     double B[3]={1,a,b};
                     double r=hypot(a,b);
@@ -126,7 +126,7 @@ struct ConstraintData {
                 double z[3]={1};
                 f.solve(z);
                 for(int k=st.off[i];k<st.off[i+1];++k){
-                    int j=st.idx[k];if(j>=n)continue;
+                    int j=st.idx[k];if(j>=n||st.detached(j))continue;
                     double a=(st.q.x[j]-st.q.x[i])/st.h,b=(st.q.y[j]-st.q.y[i])/st.h;
                     double t=1-hypot(a,b)/R;
                     if(t>0)x[k]=y[k]=(z[0]+a*z[1]+b*z[2])*(t*t);

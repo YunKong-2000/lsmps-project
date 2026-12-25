@@ -110,7 +110,51 @@ inline void test_pair(){
     if(dissipate(st,t.p,v.p,1.5,.1,1.7,1000.)!=0.)
         throw Error(6,"pair dissipation on rigid motion");
 }
+// Extracted from the 6.25 mm A100 last accepted state (step 2096).
+// Keep only the isolated cluster and the four visible wall samples.
+inline void test_splash(){
+    Case c{};
+    c.h=.00625;c.rho=1000;c.scale=2943;c.gy=-9.81;c.dt=1.6465210733213573e-8;
+    c.cfg.nu=1e-6;c.cfg.dynamic=c.cfg.rough=c.cfg.confirm=c.cfg.openTank=true;
+    c.cfg.width=1.61;c.cfg.height=.60;c.cfg.filter=0;
+    c.cfg.projectionIters=16;
+    auto& f=c.cloud;
+    f.id={190,765,958,1054};
+    f.x={1.6095019600205787,1.6065060974643537,1.6064993966166454,1.608131477478596};
+    f.y={.5981371207523536,.5969061377403023,.6056363519392477,.6021933054152323};
+    f.u={-.048844738732248066,.31403729363834754,.15696373455044288,.028987140607424213};
+    f.v={2.6937303603809757,1.972597746052635,2.6794278847193285,2.888975056745693};
+    f.surface={0,1,1,1};f.area.assign(4,c.h*c.h);
+    f.segments.push_back({1.61,0,1.61,.60});
+    for(int k=0;k<4;++k)f.walls.push_back({1.61,.60-(k+.5)*c.h,1,0,c.h,0});
+    bool refused=false;
+    try{project(c,false);}
+    catch(const Error& e){refused=e.code==4&&std::string(e.what()).find("local fit at particle 0, reason 2")!=std::string::npos;}
+    if(!refused)throw Error(6,"lost unmodified ID 190 failure");
+    c.cfg.rankRepair=true;
+    auto fixed=project(c,false);
+    if(fixed.fitStatus[0]!=7||fixed.surface[0]||fixed.row[0]<0||!std::isfinite(fixed.pressure[0]))
+        throw Error(6,"internal ridge fallback lost its pressure row");
+    c.cfg.splash=true;c.cfg.rankRepair=false;
+    auto spray=project(c,false);
+    for(int i=0;i<4;++i){
+        if(spray.splash[i]!=4||!spray.surface[i]||spray.row[i]!=-1||spray.pressure[i]!=0||
+           spray.u[i]!=f.u[i]||fabs(spray.v[i]-f.v[i]-c.dt*c.gy)>1.e-12)
+            throw Error(6,"detached cluster pressure or acceleration");
+    }
+    // A one-dimensional connected arm with sparse endpoints plus a lone drop.
+    // Then bridge the gap and recompute labels, as on reentry.
+    auto labels=[&](double last){
+        Geometry g(c,Vec{0.,.01,.02,.03,.04,last},Vec(6,.3));
+        I sizes(6);
+        classify_splash(g.stencil,sizes.p);
+        return sizes.host();
+    };
+    if(labels(.08)!=Ind{0,0,0,0,0,1}||labels(.05)!=Ind(6,0))
+        throw Error(6,"thin arm or splash reentry classification failed");
+}
 void self_test(){
+    test_splash();
     test_pair();
     test_cloud(false,false);
     test_cloud(true,false);

@@ -29,6 +29,8 @@ function(register_tests target)
              --dt-max .001 --projection compatible --check)
     add_test(NAME ${target}.compatible_static COMMAND ${target} --case hydrostatic --dp .03125 --steps 30
              --projection compatible --check)
+    add_test(NAME ${target}.spray COMMAND ${target} --case dam_break --dp .0125 --dt-max .001
+             --steps 101 --splash --rank-repair --check)
     add_test(NAME ${target}.standing COMMAND ${target} --case standing_wave --dp 0.05 --steps 20 --check)
     add_test(NAME ${target}.forced COMMAND ${target} --case sloshing --dp 0.05 --steps 20 --check)
     add_test(NAME ${target}.decay COMMAND ${target} --case channel --case-dir ${CMAKE_CURRENT_SOURCE_DIR}/cases/stress/decay --steps 8 --check)

@@ -42,7 +42,7 @@ inline void traces(Stencil st,double *u,double *v,bool channel=false,bool limit=
             double best=1e300;
             for(int k=st.off[i];k<st.off[i+1];++k){
                 int t=st.idx[k];
-                if(t>=q.fluid) continue;
+                if(t>=q.fluid||st.detached(t)) continue;
                 double dx=q.x[t]-q.x[i],dy=q.y[t]-q.y[i],d=dx*dx+dy*dy;
                 if(d<best){best=d;a=u[t];b=v[t];}
             }
@@ -122,7 +122,12 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     auto adj=neighbors(q,cells);
     auto off=adj.offset.p,idx=adj.index.p;
     Stencil st{q,wall,off,idx,h,c.support,c.expanded};
-    I wet(nw);
+    I wet(nw),spray(n),fitFlags(n);
+    auto detached=spray.p,fit=fitFlags.p;
+    if(z.splash){
+        classify_splash(st,detached);
+        st.splash=detached;
+    }
     if(z.dynamic){wet_samples(st,wet.p);st.wet=wet.p;}
     else if(nw)st.wetHeight=*std::max_element(f.y.begin(),f.y.end())+.5*h;
     if(z.dynamic) regularize(st,u,v,z);
@@ -146,13 +151,22 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         Q[j]=w.kind==2?z.outlet:h*rho/dt*(w.nx*(u[n+j]-inlet)+w.ny*v[n+j]);
     });
     each(n,LS_FOR(int i){
-        fail[i]=0;again[i]=0;
+        fail[i]=0;again[i]=0;fit[i]=0;
+        if(!z.splash)detached[i]=0;
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
             double dx=x[i]-x[j],dy=y[i]-y[j];
             if(j<n&&dx*dx+dy*dy<1e-20*h*h){fail[i]=1;return;}
         }
         arcs[i]=0;risk[i]=low[i]=0;
+        if(st.detached(i)){
+            // Isolated drops carry their mass and momentum. There is no
+            // pressure or shift acceleration, wall contact stays active.
+            mask[i]=1;raw[i]=0;valid[i]=0;low[i]=2;
+            biasOut[i]=ratioOut[i]=d[i]=0;
+            for(int k=off[i];k<off[i+1];++k)wx[k]=wy[k]=L[k]=0.;
+            return;
+        }
         if(z.dynamic && !z.channel){
             arcs[i]=exposure(st,i,z.strong,dirs);
             mask[i]=starts(arcs[i],z.run)!=0;
@@ -179,7 +193,17 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         risk[i]=warn&&!mask[i];
         if(!ok||(z.dynamic&&risk[i])){
             again[i]=1;radius=st.expanded;
-            ok=st.weights(i,radius,wx,wy,L)&&st.divergence(i,radius,u,v,d[i]);
+            bool pOK=st.weights(i,radius,wx,wy,L);
+            bool dOK=st.divergence(i,radius,u,v,d[i]);
+            fit[i]=(!pOK?1:0)|(!dOK?2:0);
+            ok=pOK&&dOK;
+            if(!ok&&z.rankRepair){
+                Stencil local=st;
+                local.fitStatus=fit;
+                fit[i]|=4;
+                ok=local.weights(i,radius,wx,wy,L)&&local.divergence(i,radius,u,v,d[i]);
+                if(!ok)fit[i]&=~4;
+            }
             if(ok)qualityRow=quality(st,i,radius,wx,wy,L);
         }
         if(!ok){
@@ -222,6 +246,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         valid[i]=1-mask[i];
     });
     check_status(flags,"local fit");
+    st.fitStatus=fit;
     int m=offsets(active,row);
     if(m==n&&!z.channel)throw Error(4,"unanchored pressure domain");
     I counts(m),ptr(m+1);
@@ -358,6 +383,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     out.pairDE=pairDE;
     if(!z.dynamic)out.divPressure=out.divAfter;
     if(!z.projectionIters)out.divRepair=out.divPressure;
+    out.splash=spray.host();out.fitStatus=fitFlags.host();
     out.surface=surface.host();
     out.normalFlux=flux.host();
     out.bias=bias.host();out.ratio=ratio.host();out.arcs=open.host();out.risk=danger.host();
