@@ -85,6 +85,12 @@ def scene(root, name, scalar, src, times, walls, target):
     bar.ComponentTitle=''
     bar.TitleColor=[.09,.14,.2]
     bar.LabelColor=[.09,.14,.2]
+    if scalar=='splash_size':
+        lut.Annotations=['0','Continuum','1','Single','2','Pair','3','Triple','4','Four']
+        lut.IndexedColors=[.12,.35,.52,.92,.22,.06,.95,.56,.03,.54,.20,.77,.05,.68,.39]
+        lut.InterpretValuesAsCategories=1
+        bar.Title='Detached particles'
+        disp.RenderPointsAsSpheres=0
     if scalar=='surface':
         lut.Annotations=['0','Interior','1','Free surface']
         lut.IndexedColors=[.09,.36,.56,.98,.24,.08]
@@ -130,6 +136,10 @@ def process(root, selection, target):
         walls=pv.XMLPolyDataReader(registrationName='Boundaries', FileName=[str(root/'walls.vtp')])
         walls.UpdatePipeline()
         assert walls.GetDataInformation().GetNumberOfCells()>0
+    if selection=='splash':
+        src,times=read(root,'particles','splash_size')
+        scene(root,selection,'splash_size',src,times,walls,target)
+        return
     if selection=='surface':
         src,times=read(root,'pressure','surface')
         scene(root,selection,'surface',src,times,walls,target)
@@ -143,7 +153,7 @@ def process(root, selection, target):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('directory',type=Path,help='one dynamic directory or parent batch')
-    parser.add_argument('--scene',choices=('particles','pressure','surface'),help='save .pvsm and .png')
+    parser.add_argument('--scene',choices=('particles','pressure','surface','splash'),help='save .pvsm and .png')
     parser.add_argument('--time',type=float)
     args=parser.parse_args()
     base=args.directory.resolve()

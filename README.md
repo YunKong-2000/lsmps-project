@@ -1,12 +1,14 @@
 # LSMPS 二维不可压缩自由面求解器
 
-**二维多步研究版** · [投影失配与校正试验](PROJECTION.md) · [溃坝失稳与冲击验证](IMPACT.md) · [自由面与精度复核](VALIDATION.md) · [多步求解与验收](TRANSIENT.md) · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
+**二维多步研究版** · [飞溅分类和秩亏试验](SPLASH.md) · [投影失配与校正试验](PROJECTION.md) · [溃坝失稳与冲击验证](IMPACT.md) · [自由面与精度复核](VALIDATION.md) · [多步求解与验收](TRANSIENT.md) · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
 
 本版提供单张 NVIDIA GPU 上的 FP64 压力投影。支持六个多步工况，保留静水和旋转方块的已知标签单步回归路径。预条件 BiCGSTAB 调用 cuSPARSE 和 cuBLAS。AMGX 预留接口，尚未链接。首版不依赖服务器联网安装第三方头文件。
 
 多步溃坝默认使用实验性 `--projection compatible`，保留原压力方程并追加速度约束校正。用 `--projection standard` 重现无滤波失稳，另加 `--pair-viscosity 1.1` 只开人工耗散作对照。三个设置均关闭速度滤波、体积反馈和压力过渡。新校正尚未通过冲击压力和体积精度验收。
 
 溃坝和旋转方块默认采用近距排斥移位和扩半径复核。使用 `--shift zoned --surface legacy` 可恢复旧版组合。用 `--accuracy` 运行规则点与扰动点的制造解测试。用于非稳态通道、长时扰动静水和大幅激励的参数见 [cases/stress](cases/stress/)。
+
+飞溅研究可显式加入 `--splash --rank-repair`，二者可独立运行。局部离散选项 `--coupled-gradient`、`--type-b`、`--ddc` 和 `--surface-smooth` 分别控制预测速度跳量耦合、散度基、PPE 弱约束和无散速度平滑。均默认关闭。新字段与分组对照见[实验记录](SPLASH.md)。
 
 ### 用 ParaView 播放
 
