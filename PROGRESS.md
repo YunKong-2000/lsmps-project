@@ -1,6 +1,14 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-25。当前求解器版本 `afe7547`，压力采集基准 `0c24f04`，移位基准 `9488005`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-25。当前投影实验版本 `ef9bbb1`，压力采集基准 `0c24f04`，移位基准 `9488005`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第十六轮　全局投影谱和负伴随实验
+
+[理论与结果](PROJECTION_SPECTRUM.md) · [矩阵自由负伴随](src/adjoint.hpp) · [全谱](verification/projection_spectrum.py) · [匹配约束对照](verification/adjoint_controls.py) · [实际迭代](verification/iterate_projection.py) · [动能核验](verification/adjoint_audit.py)
+
+- 规则 32×32 原压力步谱半径 1.015585，最大奇异值 3.540。对联合格式仅在离线试验中改用匹配的精确校正约束，可以恢复幂等性，仍有单步非正交放大。
+- 负伴随在等质量和静止固壁下给出动能非增的投影，但直接 SVD 投影仍保留 9.25% 的均匀重力速度增量。在 24 组演化对照中，A100 的有限次负伴随迭代没有达到约束容差，不能按可靠物理压力解释。默认保持原方案。
+- 回归 44/44、GPU 针对性 6/6，短测 memcheck 零错误和零泄漏。结果位于 `results/negative`、`results/series/ef9bbb1/dam`。
 
 ## 第十五轮　近壁压力拉普拉斯与散度联合离散
 

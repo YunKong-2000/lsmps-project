@@ -244,6 +244,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     int limit=args.steps>0?args.steps:1000000000;
     double time=0,initialAx=c.gx,dtPrev=c.dt,acc=std::hypot(c.gx,c.gy),nextField=z.period;
     long long rescue=0,ballistic=0,linear=0,limited=0,discarded=0;
+    int pressureConverged=0;
     int accepted=0,retries=0,contacts=0,changed=0,totalIterations=0,peakRisk=0;
     double dissipated=0,repairChange=0,repairEnergy=0;
     int repairSteps=0,repairConverged=0;
@@ -435,6 +436,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         peakSpeed=std::max(peakSpeed,umax);minGap=std::min(minGap,r.minGap);
         maxShift=std::max(maxShift,r.shiftMax);peakRisk=std::max(peakRisk,r.risks);
         peakImpulse=std::max(peakImpulse,r.impulse);contacts+=r.contacts;
+        pressureConverged+=r.report.residual<=r.report.tolerance;
         changed+=flips;totalIterations+=r.report.iterations;
         if(!path.empty()){
             double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-tic).count();
@@ -469,6 +471,12 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                 if(!scheduled)particles.append(time,"final.vtp");
             }
         }
+    }
+    if(z.adjointIters){
+        summary["adjoint_converged_steps"]=pressureConverged;
+        summary["adjoint_unconverged_steps"]=accepted-pressureConverged;
+        if(pressureConverged!=accepted)
+            std::cerr<<"adjoint study: "<<accepted-pressureConverged<<" accepted steps above constraint tolerance; pressure multipliers are diagnostic only.\n";
     }
     summary.update({{"adjoint_iters",z.adjointIters},{"stage","dynamic"},{"accepted",accepted},{"time_s",time},{"rejected",retries},
         {"particles_final",f.x.size()},{"injected",ports.in},{"removed",ports.out},
