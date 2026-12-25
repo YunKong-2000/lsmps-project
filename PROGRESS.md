@@ -1,6 +1,14 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-25。当前多步求解器版本 `258ce25`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-25。当前多步求解器版本 `76483fe`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第八轮　前沿速度、右下角零压跳变与湿壁观测
+
+[诊断报告](CORNER.md) · [局部气域连通性](src/corner.hpp) · [四组验收](verification/corner_diagnosis.py) · [逐步回放](verification/corner_export.py)
+
+- A100 6.25 mm 原轨迹逐时刻测压与上一轮一致。跨越距闸门 1 m 时比实验早 36.5 ms。P1 起压早，窗口最大值却晚于实验典型曲线。关闭物理黏性后该前沿只再提前约 2.3 ms。
+- 0.45–0.60 s 的 P1 有 101 步负读数，99 步参与线性外推的粒子压力全非负。第 1458 步只改变 ID 92 的零压标签，P1 由 0.20 变为 23.26 kPa。
+- 标签与湿壁支撑联合对照降低上升期 P1 波动约 84%，有效覆盖降至 89.1%，P2 早期峰值未降低，0.721 s 越顶。两个开关默认关闭。Mac 29/29，服务器 58/58，GPU 自测 memcheck 通过。A100 数据位于 `results/series/b02b7f6` 和 `results/series/76483fe`。
 
 ## 第七轮　实测基准、守恒重映射与步长
 

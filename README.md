@@ -1,6 +1,6 @@
 # LSMPS 二维不可压缩自由面求解器
 
-**二维多步研究版** · [实验基准与速度守恒](REMAP.md) · [近壁张量移位](TENSOR_SHIFT.md) · [飞溅分类和秩亏试验](SPLASH.md) · [投影失配与校正试验](PROJECTION.md) · [溃坝失稳与冲击验证](IMPACT.md) · [自由面与精度复核](VALIDATION.md) · [多步求解与验收](TRANSIENT.md) · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
+**二维多步研究版** · [角区冲击诊断](CORNER.md) · [实验基准与速度守恒](REMAP.md) · [近壁张量移位](TENSOR_SHIFT.md) · [飞溅分类和秩亏试验](SPLASH.md) · [投影失配与校正试验](PROJECTION.md) · [溃坝失稳与冲击验证](IMPACT.md) · [自由面与精度复核](VALIDATION.md) · [多步求解与验收](TRANSIENT.md) · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
 
 本版提供单张 NVIDIA GPU 上的 FP64 压力投影。支持六个多步工况，保留静水和旋转方块的已知标签单步回归路径。预条件 BiCGSTAB 调用 cuSPARSE 和 cuBLAS。AMGX 预留接口，尚未链接。首版不依赖服务器联网安装第三方头文件。
 
@@ -13,6 +13,8 @@
 溃坝研究可选 `--shift tensor --wall-shift guarded --tensor-gain .005`。此组合减少第一列过度压缩，未通过长期稳定性和冲击压力验收。默认仍为 regular、locked。详见[推导、独立对照与复现](TENSOR_SHIFT.md)。
 
 基于上述张量方案可用 `--remap kinetic --shift-time .0005 --shift-audit` 对照移位守恒与步长依赖。默认 Taylor、按步移位。实验工况与数据来源见 [Lobovský 300 mm](verification/lobovsky/README.md)，误差与局限见[验证报告](REMAP.md)。
+
+溃坝逐步排查可以使用 `--corner-shadow` 做固定状态复算。动态实验可以分别使用 `--corner-check` 和 `--corner-support`，两者均默认关闭。原组与联合组的测点覆盖率不同，见[实验记录](CORNER.md)。
 
 ### 用 ParaView 播放
 

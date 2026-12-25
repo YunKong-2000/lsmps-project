@@ -43,6 +43,13 @@ exe=build/mac/lsmps_reference
 
 ## 溃坝诊断
 
+[角区诊断说明](CORNER.md)包含启动命令、统计定义和每步 ParaView 导出。以下选项用于 verified 判面的溃坝。
+
+- `--impact-audit` 为每个接受步保存角区预测粒子的 corner.csv。需要输出目录。单开不改变压力标签。
+- `--corner-shadow` 在原轨迹的可疑步骤只改变标签重解压力。自动启用逐步审计，不与 `--corner-check` 混用。
+- `--corner-check` 用局部外部气域连通性复核角区压力定压点。`--corner-support` 独立控制封闭空隙处的壁面观测。均可与 `--impact-audit` 一起使用。
+- `--corner-radius` 指定遮挡圆半径与 h 的比值，范围 0.5 至 1，默认 0.75。`corner_enclosed` 对应复核命中，是否实际改标需结合 surface 与 stabilization.json。
+
 详细命令、重放和结果见[投影试验](PROJECTION.md)。[原始追踪](IMPACT.md)中的旧版参数仅用于历史复现。
 
 - 多步溃坝默认 `--projection compatible`，静水可显式启用。原 PPE 与压力梯度之后做 [CR 速度校正](src/compatible.hpp)。`--projection-iters 16` 限定迭代预算，`--wall-weight .25` 控制法向行权重，`--interior-only` 去掉表面散度约束。允许未达到严格容差的有限次校正，检查真实残差与动能。
