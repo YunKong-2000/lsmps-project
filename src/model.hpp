@@ -53,7 +53,7 @@ struct Settings {
     bool freezeSurface=false,shiftAudit=false;
     double mode0=0,modeNow=0,modeNext=0;
     double viscosityPair=0;
-    int projectionIters=0;
+    int projectionIters=0,adjointIters=0;
     double wallWeight=.25;
     bool surfaceRows=true;
     bool splash=false,rankRepair=false;
@@ -103,6 +103,7 @@ struct ProjectionReport {
 struct Result {
     ProjectionReport repair;
     Report volumeSolve;
+    double predictorKE=0,projectedKE=0,correctionKE=0,lineScale=1;
     Vec ppeDiv;
     int radialSites=0,raisedSites=0,slideSites=0,volumeSites=0,closePairs=0,tightPairs=0;
     double minAfter=0;

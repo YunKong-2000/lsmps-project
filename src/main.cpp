@@ -18,7 +18,7 @@ struct Args {
     double dp=0,dt=0,end=0,period=-1;
     double filter=-1,pair=0,wallWeight=.25;
     std::string projection;
-    int projectionIters=16;
+    int projectionIters=16,adjointIters=0;
     bool surfaceRows=true;
     bool splash=false,rankRepair=false;
     bool coupled=false,typeB=false,ddc=false,smooth=false;
@@ -78,6 +78,11 @@ Args parse(int argc,char** argv){
         else if(flag=="--splash"){args.splash=true;args.dynamic=true;}
         else if(flag=="--rank-repair"){args.rankRepair=true;args.dynamic=true;}
         else if(flag=="--interior-only"){args.surfaceRows=false;args.dynamic=true;}
+        else if(flag=="--adjoint-iters"){
+            double v=positive();
+            if(v!=std::floor(v)||v>5000)throw Error(2,"invalid adjoint iteration budget");
+            args.adjointIters=int(v);args.dynamic=true;
+        }
         else if(flag=="--projection-iters"){
             double v=positive();
             if(v!=std::floor(v)||v>1000)throw Error(2,"bad constraint iteration budget");

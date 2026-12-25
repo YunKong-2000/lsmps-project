@@ -2,6 +2,7 @@
 #include "impact.hpp"
 #include "joint_wall.hpp"
 #include "compatible.hpp"
+#include "adjoint.hpp"
 #include "local.hpp"
 #include <iomanip>
 
@@ -296,9 +297,11 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     if(joint)each(n,LS_FOR(int i){used[i]=d[i];});
     int m=offsets(active,row);
     if(m==n&&!z.channel)throw Error(4,"unanchored pressure domain");
-    I counts(m),ptr(m+1);
+    const bool dual=z.adjointIters>0;
+    if(dual&&dump)throw Error(2,"adjoint projection is matrix-free");
+    I counts(dual?0:m),ptr(dual?1:m+1);
     auto num=counts.p,rp=ptr.p;
-    each(n,LS_FOR(int i){
+    if(!dual)each(n,LS_FOR(int i){
         if(!mask[i]){
             int size=1;
             if(z.channel&&x[i]>z.width-h){
@@ -325,14 +328,14 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         }
     });
     if(z.channel)check_status(flags,"outlet");
-    int nnz=offsets(counts,ptr);
+    int nnz=dual?0:offsets(counts,ptr);
     D val(nnz),rhs(m),unknown(m);
     I column(nnz);
     auto a=val.p,b=rhs.p,p=unknown.p;
     auto col=column.p;
     D prev(c.previousPressure);
     auto guess=prev.p;
-    each(n,LS_FOR(int i){
+    if(!dual)each(n,LS_FOR(int i){
         if(mask[i])return;
         int r=rows[i],k0=rp[r],pos=k0+1;
         double diagonal=0,source=-h*h*rho/dt*d[i];
@@ -378,14 +381,24 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     Native native;
     CsrView A{m,nnz,rp,col,a};
     auto& solver=alternate?*alternate:static_cast<LinearSolver&>(native);
-    out.report=solver.solve(A,b,p,c.control);
+    if(!dual)out.report=solver.solve(A,b,p,c.control);
     if(joint)out.ppeDiv=ppeDiv.host();
     D pressure(n),un(total),vn(total),xn(n),yn(n),divFinal(n);
     auto pr=pressure.p,U=un.p,V=vn.p,X=xn.p,Y=yn.p,df=divFinal.p;
-    each(n,LS_FOR(int i){pr[i]=mask[i]?0:P*p[rows[i]];});
+    if(dual){
+        ConstraintData C(st,int(adj.index.n),mask,again,z.wallWeight,false);
+        auto* shared=dynamic_cast<Native*>(&solver);
+        out.report=adjoint_pressure(C.view(st),z.adjointIters,u,v,U,V,pr,rho,dt,out.lineScale,
+                                     shared?shared->context:native.context);
+    }else each(n,LS_FOR(int i){pr[i]=mask[i]?0:P*p[rows[i]];});
     D localX(n),localY(n);
     auto du=localX.p,dv=localY.p;
-    each(n,LS_FOR(int i){
+    if(dual)each(n,LS_FOR(int i){
+        du[i]=dv[i]=0;
+        bool drift=z.openTank&&z.slip&&z.nu==0&&!z.rough;
+        X[i]=x0[i]+dt*(drift?u0[i]:U[i]);Y[i]=y0[i]+dt*(drift?v0[i]:V[i]);
+    });
+    else each(n,LS_FOR(int i){
         double dx=0,dy=0;
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
@@ -408,6 +421,21 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         bool drift=z.dynamic&&z.openTank&&z.slip&&z.nu==0&&!z.rough;
         X[i]=x0[i]+dt*(drift?u0[i]:U[i]);Y[i]=y0[i]+dt*(drift?v0[i]:V[i]);
     });
+    if(z.dynamic){
+        D mag(n),energy(n),delta(n);
+        auto e=mag.p,k=energy.p,change=delta.p;
+        each(n,LS_FOR(int i){
+            e[i]=u[i]*u[i]+v[i]*v[i];k[i]=U[i]*U[i]+V[i]*V[i];
+            change[i]=(U[i]-u[i])*(U[i]-u[i])+(V[i]-v[i])*(V[i]-v[i]);
+        });
+        auto kinetic=[&](const D& t){
+            auto a=t.host();
+            return .5*rho*h*h*std::accumulate(a.begin(),a.end(),0.);
+        };
+        out.predictorKE=kinetic(mag);out.projectedKE=kinetic(energy);out.correctionKE=kinetic(delta);
+        if(dual&&!(out.projectedKE<=out.predictorKE+1.e-10*(1+out.predictorKE)))
+            throw Error(6,"adjoint projection increased kinetic energy");
+    }
     out.deltaX.assign(n,0);out.deltaY.assign(n,0);
     // Keep the production divergence (including nonlinear wall limiting)
     // separate from the linear constraints used by the Krylov iteration.
@@ -478,7 +506,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     for(int v:out.order)if(v)++out.lowOrder;
     out.row=row.host();out.row.resize(n);
     for(int i=0;i<n;++i) if(out.surface[i])out.row[i]=-1;
-    out.ptr=ptr.host();
+    if(!dual)out.ptr=ptr.host();
     if(z.trace){
         out.wx=gx.host();out.wy=gy.host();out.beta=lap.host();
         out.wallDV=contact;out.projectU=out.u;out.projectV=out.v;

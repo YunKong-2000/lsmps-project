@@ -56,6 +56,20 @@ inline void test_cloud(bool perturb,bool barrier,bool tank=false){
             for(int i=0;i<fluid;++i)rhs+=xx[i]*u[i]+yy[i]*v[i];
             if(!(std::abs(lhs-rhs)<1e-11))throw Error(6,"C and transpose fail inner product check");
             SolverContext context;
+            if(!surfaceRows){
+                D newX(n),newY(n),pressure(fluid);
+                double lineScale=1.;
+                auto info=adjoint_pressure(C,24,U.p,V.p,newX.p,newY.p,pressure.p,1.,.1,lineScale,context);
+                auto a=newX.host(),b=newY.host(),pr=pressure.host();
+                double orth=0,before=0,after=0;
+                for(int i=0;i<fluid;i++){
+                    orth+=a[i]*(u[i]-a[i])+b[i]*(v[i]-b[i]);
+                    before+=u[i]*u[i]+v[i]*v[i];after+=a[i]*a[i]+b[i]*b[i];
+                    if(labels[i]&&pr[i]!=0.)throw Error(6,"adjoint free-surface pressure");
+                }
+                if(!(after<=before&&fabs(orth)<1.e-8*before&&info.iterations>0))
+                    throw Error(6,"adjoint projection energy: start "+std::to_string(before)+" end "+std::to_string(after)+" normalized cross term x 1e10 "+std::to_string(1.e10*orth/before));
+            }
             ProjectionReport report;
             correct_defect(C,U.p,V.p,1000,context,report);
             if(!(report.after<1.e-4*report.before&&report.energy<0))

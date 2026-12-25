@@ -150,6 +150,11 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         throw Error(2,"pressure wall experiment requires solid tank without local operator changes");
     z.geometricPressure=args.pressureWall=="support"||args.pressureWall=="combined";
     z.radialPressure=args.pressureWall=="radial"||args.pressureWall=="combined";
+    z.adjointIters=args.adjointIters;
+    if(z.adjointIters&&((!dam&&c.name!="hydrostatic")||args.pressureWall!="wet"||
+       args.wallDiv!="independent"||z.coupled||z.typeB||z.ddc||z.smooth||z.rankRepair||
+       args.wallWeight<=0||!args.traceIds.empty()||!args.traceSteps.empty()||args.captureFrom))
+        throw Error(2,"adjoint study needs the reference tank operators and no legacy pressure trace");
     z.wallWeight=args.wallWeight;z.surfaceRows=args.surfaceRows;
     if(args.scanRadius)z.scanRadius=args.scanRadius;
     if(args.coneAngle)z.coneAngle=args.coneAngle;
@@ -205,7 +210,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         save(path/"stabilization.json",[&](auto& o){
             o<<J{
                  {"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},
-                 {"wall_divergence",args.wallDiv},{"pressure_wall",args.pressureWall},{"predict_shift",z.predictShift},{"slide_shift",z.slideShift},
+                 {"adjoint_iters",z.adjointIters},{"wall_divergence",args.wallDiv},{"pressure_wall",args.pressureWall},{"predict_shift",z.predictShift},{"slide_shift",z.slideShift},
                  {"adaptive_cap",z.adaptiveCap},{"volume_shift",z.volumeShift},
                  {"shift_audit",z.shiftAudit},{"filter",z.filter},{"pair_viscosity",z.viscosityPair},
                  {"volume_gain",0},{"reentry",0},{"splash_enabled",z.splash},{"rank_repair",z.rankRepair},
@@ -256,7 +261,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(!path.empty()){
         for(auto* o:{&stats,&probe,&attempts}){o->exceptions(std::ios::badbit|std::ios::failbit);*o<<std::setprecision(17);}
         stats.open(path/"steps.csv");probe.open(path/"probes.csv");attempts.open(path/"attempts.csv");
-        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected,pair_delta_E,pressure_div_rms,linear_before,linear_after,repair_iters,repair_converged,repair_skipped,repair_max_dv,repair_delta_E,repair_div_rms,splash_count,splash_enter,splash_leave,rank_pressure,rank_velocity,ridge_count,type_b_rows,coupled_rows,ddc_rows,smooth_rows,type_b_fallback,gradient_fallback,smooth_skipped,tensor_sites,wall_away_count,coverage_stops,shift_px,shift_py,shift_dL,shift_dU,shift_dMechanical,shift_path_m,shift_scale,shift_rejected,radial_sites,raised_cap_sites,slide_sites,volume_sites,psi_iters,psi_residual,psi_tolerance,close_pairs,tight_pairs,min_after_h,radial_pressure_rows,joint_rows,joint_fallback\n";
+        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected,pair_delta_E,pressure_div_rms,linear_before,linear_after,repair_iters,repair_converged,repair_skipped,repair_max_dv,repair_delta_E,repair_div_rms,splash_count,splash_enter,splash_leave,rank_pressure,rank_velocity,ridge_count,type_b_rows,coupled_rows,ddc_rows,smooth_rows,type_b_fallback,gradient_fallback,smooth_skipped,tensor_sites,wall_away_count,coverage_stops,shift_px,shift_py,shift_dL,shift_dU,shift_dMechanical,shift_path_m,shift_scale,shift_rejected,radial_sites,raised_cap_sites,slide_sites,volume_sites,psi_iters,psi_residual,psi_tolerance,close_pairs,tight_pairs,min_after_h,radial_pressure_rows,joint_rows,joint_fallback,predictor_ke,projected_ke,correction_ke,line_scale,pressure_converged\n";
         probe<<"t,quantity,position,value,wet\n";
         attempts<<"step,t,dt,attempt,status,reason\n";
         fs::create_directories(path/"fields");
@@ -448,7 +453,9 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                      <<','<<r.shiftEnergy+r.shiftPotential<<','<<r.shiftPath<<','<<r.shiftScale<<','<<r.shiftRejected
                      <<','<<r.radialSites<<','<<r.raisedSites<<','<<r.slideSites<<','<<r.volumeSites
                      <<','<<r.volumeSolve.iterations<<','<<r.volumeSolve.residual<<','<<r.volumeSolve.tolerance
-                     <<','<<r.closePairs<<','<<r.tightPairs<<','<<r.minAfter<<','<<radial<<','<<joint<<','<<edgeFallback<<'\n';
+                     <<','<<r.closePairs<<','<<r.tightPairs<<','<<r.minAfter<<','<<radial<<','<<joint<<','<<edgeFallback
+                     <<','<<r.predictorKE<<','<<r.projectedKE<<','<<r.correctionKE<<','<<r.lineScale
+                     <<','<<(r.report.residual<=r.report.tolerance)<<'\n';
             }
             if(accepted%z.flush==0||last){stats.flush();probe.flush();}
             if(scheduled){
@@ -463,7 +470,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
             }
         }
     }
-    summary.update({{"stage","dynamic"},{"accepted",accepted},{"time_s",time},{"rejected",retries},
+    summary.update({{"adjoint_iters",z.adjointIters},{"stage","dynamic"},{"accepted",accepted},{"time_s",time},{"rejected",retries},
         {"particles_final",f.x.size()},{"injected",ports.in},{"removed",ports.out},
         {"max_speed",peakSpeed},{"max_shift_m",maxShift},{"shift_applied",z.shift},
         {"contacts",contacts},{"min_wall_gap_m",minGap},{"peak_contact_impulse",peakImpulse},

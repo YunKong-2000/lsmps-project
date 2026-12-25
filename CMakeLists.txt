@@ -51,6 +51,8 @@ function(register_tests target)
     add_test(NAME ${target}.shift_control COMMAND ${target} --case dam_break --dp .0125
              --dt-max .0005 --steps 20 --shift tensor --shift-time .0005 --remap kinetic --splash
              --predict-shift --adaptive-cap .04 --slide-shift --volume-shift 1 --shift-audit --check)
+    add_test(NAME ${target}.adjoint COMMAND ${target} --case dam_break --dp .0125
+             --dt-max .0005 --steps 15 --splash --adjoint-iters 64 --check)
     foreach(pairing edge affine)
       add_test(NAME ${target}.wall_divergence.${pairing} COMMAND ${target} --case dam_break --dp .0125
                --dt-max .0005 --steps 15 --wall-divergence ${pairing} --splash --check)
