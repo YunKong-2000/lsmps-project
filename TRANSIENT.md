@@ -27,6 +27,10 @@ exe=build/mac/lsmps_reference
 | `--shift off`、`zoned`、`regular` 或 `tensor` | 关闭、分区移位、分区加近距排斥、在 regular 上增加近壁张量项。方块与溃坝默认 regular |
 | `--wall-shift locked`、`unilateral` 或 `guarded` | 近壁法向锁定、单侧投影、单侧投影加湿壁覆盖保护。默认 locked |
 | `--tensor-gain G` | 仅用于 tensor，范围 0 至 0.2，默认 0.02。建议同时查看[小增益对照](TENSOR_SHIFT.md)，新选项仅适用于有壁且启用移位的算例 |
+| `--remap taylor`、`none`、`momentum`、`kinetic` 或 `mechanical` | 默认一阶 Taylor，另有仅移动位置、只保线动量、保线动量和角动量并匹配动能或机械能 |
+| `--shift-time T` | 以秒为单位，将限幅后的移位乘 min(1,dt/T)。省略时按步执行 |
+| `--freeze-surface-shift` | 冻结移位阶段的自由面点，不改变压力定压点 |
+| `--shift-audit` | 在粒子场保存移位前的坐标和速度。新移位试验需启用移位且无开口，见[守恒报告](REMAP.md) |
 | `--surface legacy` 或 `--surface verified` | 使用原 ARC 或再加较宽支撑复核。方块与溃坝默认 verified |
 | `--accuracy` | 独立运行压力、梯度及拉普拉斯制造解测试，不要求算例名 |
 | `--filter F` | 0 至 1 的速度正则化系数，0 关闭。溃坝或 compatible 只允许 0。此选项启用动态模式 |

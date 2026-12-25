@@ -1,6 +1,14 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-25。当前多步求解器版本 `1846ebb`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-25。当前多步求解器版本 `258ce25`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第七轮　实测基准、守恒重映射与步长
+
+[推导和对照](REMAP.md) · [实测曲线来源](verification/lobovsky/README.md) · [重映射](src/remap.hpp) · [验收脚本](verification/remap_study.py)
+
+- 建立 Lobovský 300 mm 干床溃坝图线基准，覆盖前沿、H1–H4、P1–P4 和峰值分位数。6.25 mm 原 Taylor 路径的前沿 RMSE 49.72 mm，0.60 s 内水位 RMSE 2.13–3.44 mm，P1 峰压 25.96 kPa，实验中位数 9.144 kPa。
+- 新增线动量、动能和机械能约束选项，后两者同时约束角动量。移位约束误差达到浮点舍入量级，未保证全过程能量与几何面积守恒。按实际步长缩放降低了累计移位的步长敏感性，未使峰压收敛。保留原默认方案。
+- A100 动能守恒加步长缩放长测在 0.680 s 越顶，短测峰压 26.06 kPa。Mac 有个别组完成 1.5 s，减半步长后结果变化。Mac 28/28，服务器 CUDA 与主机各 28/28，短程显存检查通过。实测目录 `results/series/258ce25`、`results/remap`。
 
 ## 第六轮　张量移位与单侧壁约束
 
