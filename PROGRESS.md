@@ -1,6 +1,14 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-25。当前压力采集版本 `0c24f04`，移位基准 `9488005`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-25。当前求解器版本 `782f69a`，压力采集基准 `0c24f04`，移位基准 `9488005`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第十四轮　单层壁面压力算子与湿干标志
+
+[推导与结果](WALL_OPERATOR.md) · [压力离散](src/pressure_wall.hpp) · [局部矩复核](verification/wallop_moments.py) · [固定轨迹](verification/wallop_frozen.py) · [动态对照](verification/wallop_runs.sh)
+
+- 995 帧固定几何验证显示，单个壁点可独自承担原图拉普拉斯行的整个法向矩补偿。第 1495 步 ID 359 的 23.63 kPa 尖峰在降阶备用行下为 0.69 kPa。湿干开关还通过预测散度传递，特别是在上冲液层。
+- 4 组静水、16 组溃坝。A100 5 mm 降阶组 P1 波动下降约 25%，但原峰增加约 28%，且 0.607 s 越顶。两项新策略均只作研究对照。主机 40/40，A100 针对性回归 6/6，短测 memcheck 零错误和零泄漏。
+- 本地数据在 `results/wallop` 和 `results/series/782f69a/arc`。P+A、判面、散度、速度校正与原物理边界数据未改。
 
 ## 第十三轮　固定 P+A，追踪撞击与上冲压力跳变
 

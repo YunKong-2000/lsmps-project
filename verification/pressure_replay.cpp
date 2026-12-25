@@ -10,6 +10,8 @@ const Frame *a,*prev;
 std::string mode;
 int focus=-1,wallIndex=-1;
 Ind oldWet,wet,expanded;
+Vec laggedD;
+bool sourceStudy=false;
 void predictor(double* x,double* y,double* u,double* v){
     for(size_t i=0;i<a->x.size();i++){
         x[i]=a->x[i];y[i]=a->y[i];u[i]=a->u[i];v[i]=a->v[i];
@@ -25,7 +27,7 @@ void support(int* w,int* detached){
     if(!std::equal(a->splash.begin(),a->splash.end(),detached))throw Error(7,"splash disagreement");
     wet.assign(w,w+a->q.size());
     if(mode=="one_wet")w[wallIndex]=oldWet[wallIndex];
-    if(mode=="wet"||mode=="wall"||mode=="joint")std::copy(oldWet.begin(),oldWet.end(),w);
+    if(mode=="lag_l"||mode=="wet"||mode=="wall"||mode=="joint")std::copy(oldWet.begin(),oldWet.end(),w);
 }
 int surface(int i){
     if(mode=="one_label"&&i==focus&&!prev->splash[i])return prev->fs[i];
@@ -34,6 +36,13 @@ int surface(int i){
 }
 void sources(double* d,double* q,const int* mask,const int* again){
     expanded.assign(again,again+a->p.size());
+    // Use the old wet set to evaluate D at the current geometry, then
+    // inject just that source into the unmodified current pressure matrix.
+    if(sourceStudy && mode=="wet")laggedD.assign(d,d+a->p.size());
+    if(mode=="lag_d"){
+        if(laggedD.size()!=a->p.size())throw Error(7,"missing source for controlled replay");
+        std::copy(laggedD.begin(),laggedD.end(),d);
+    }
     for(size_t j=0;j<a->q.size();++j){
         // Hold normal predictor velocity (not the dt-scaled Neumann datum).
         if(mode=="flux"||mode=="wall"||mode=="joint")q[j]=prev->q[j]*prev->dt/a->dt;
@@ -41,6 +50,7 @@ void sources(double* d,double* q,const int* mask,const int* again){
         else if(mode!="no_remap"&&mode!="no_repair")q[j]=a->q[j];
     }
     for(size_t i=0;i<a->p.size();++i)if(!mask[i]){
+        if(mode=="lag_l")d[i]=a->d[i];
         if(mode=="defect")d[i]+=a->dp[i];
         // Diagnostic subtraction only on common pressure rows, by stable ID.
         if(!prev->fs[i]){
@@ -147,7 +157,7 @@ void detail(const Case& c,const Result& r,const Ind& ids,std::ostream& log){
 int main(int argc,char** argv){
     using namespace ls;
     using namespace ls::replay;
-    if(argc!=5&&argc!=6){std::cerr<<"pressure_replay CASE_DIR DP ARCHIVE OUTPUT_PREFIX [single] < step_ids.txt\n";return 2;}
+    if(argc!=5&&argc!=6){std::cerr<<"pressure_replay CASE_DIR DP ARCHIVE OUTPUT_PREFIX [single|wallops|source] < step_ids.txt\n";return 2;}
     try{
         double h=std::stod(argv[2]);
         auto c=load_case(argv[1],"dam_break",h,.0004);
@@ -167,12 +177,26 @@ int main(int argc,char** argv){
         out.exceptions(std::ios::badbit|std::ios::failbit);log.exceptions(std::ios::badbit|std::ios::failbit);
         out<<std::setprecision(17)<<"step,id,mode,ok,p,p1,div_star_rms,div_pressure_rms,div_local,dp_error,div_error,residual,tolerance\n";
         log<<std::setprecision(17)<<"step,id,t,dt,x,y,p,fs,order,guard,expanded,fluid,wall,dmin_h,neighbor_flips,wet_changes,div_star,div_pressure,div_repair,div_after,LDG_fluid,LDG_wall,trace_nonlinear,algebraic,p_div,p_flux,p_neighbors,diag,p1,balance_error,rms_fluid,rms_wall,rms_trace,rms_algebraic,prior_remap_speed,repair_speed\n";
+        std::ofstream rows;
+        if(argc==6&&std::string(argv[5])=="wallops"){
+            rows.exceptions(std::ios::badbit|std::ios::failbit);
+            rows.open(std::string(argv[4])+".rows");
+            rows<<std::setprecision(17)<<"step,id,mode,order,diag,wall_l1,wall_peak,wall_point,div_pa,flux_pa,neighbor_pa,div_change\n";
+        }
         auto solver=make_native();
-        bool single=argc==6;
+        bool wallops=argc==6&&std::string(argv[5])=="wallops";
+        sourceStudy=argc==6&&std::string(argv[5])=="source";
+        bool single=argc==6&&!wallops&&!sourceStudy;
         if(single&&std::string(argv[5])!="single")return 2;
         std::vector<std::string> modes={"base","wet","flux","wall","labels","joint","no_remap","no_repair",
                                         "defect","carry","raw_carry","contact","zero_q"};
         if(single)modes={"base","one_wet","one_label"};
+        if(wallops){
+            modes.clear();
+            for(std::string method:{"wet","radial","support","combined"})
+                for(std::string test:{"base","lag_l","wet"})modes.push_back(method+"_"+test);
+        }
+        if(sourceStudy)modes={"base","wet","lag_l","lag_d"};
         int k,num;
         while(std::cin>>k>>num){
             if(k<=int(first)||num<1||num>n)return 3;
@@ -192,25 +216,52 @@ int main(int argc,char** argv){
             c.cloud.x=old.X;c.cloud.y=old.Y;c.cloud.u=old.U;c.cloud.v=old.V;
             c.cloud.surface=old.fs;c.previousPressure=old.p;
             oldWet=mask_at(c,old);
+            laggedD.clear();
             for(const auto& name:modes){
                 mode=name;
+                if(wallops){
+                    auto method=name.substr(0,name.find('_'));
+                    mode=name.substr(name.find('_')+1);
+                    z.geometricPressure=method=="support"||method=="combined";
+                    z.radialPressure=method=="radial"||method=="combined";
+                }
                 try{
                     auto r=project(c,false,solver.get());
                     double dp=maxdiff(a->p,r.pressure),dd=maxdiff(a->dp,r.divPressure);
-                    if(mode=="base"){
+                    if(name=="base"||name=="wet_base"){
                         if(dp>.01||dd>.01||r.surface!=a->fs||r.order!=a->order)
                             throw Error(7,"base replay mismatch step "+std::to_string(k)+" Pa "+std::to_string(dp)+" D "+std::to_string(dd));
                         detail(c,r,ids,log);
                     }
+                    if(wallops){
+                        if(r.surface!=a->fs)throw Error(7,"mask changed");
+                        for(int i:ids){
+                            double diagonal=0,nb=0,wall=0,l1=0,peak=0;
+                            int point=-1;
+                            if(!r.surface[i])for(int j=r.offset[i];j<r.offset[i+1];++j){
+                                double w=r.beta[j];
+                                int m=r.neighbor[j];
+                                if(m<n){diagonal+=w;nb+=w*r.pressure[m];}
+                                else{
+                                    wall+=w*r.normalFlux[m-n];l1+=fabs(w);
+                                    if(fabs(w)>fabs(peak)){point=m;peak=w;}
+                                }
+                            }
+                            double inv=diagonal>0?1./diagonal:NAN;
+                            rows<<k<<','<<i<<','<<name<<','<<r.order[i]<<','<<diagonal<<','<<l1*inv
+                                <<','<<peak*inv<<','<<point<<','<<-c.rho*h*h*r.div[i]*inv/c.dt
+                                <<','<<wall*inv<<','<<nb*inv<<','<<r.div[i]-a->d[i]<<'\n';
+                        }
+                    }
                     double p1=probe(*a,r.pressure,h,z.width,c.probeDiameter);
                     double ds=rms(r.div,r.surface),dpost=rms(r.divPressure,r.surface);
                     for(int i:ids)
-                        out<<k<<','<<i<<','<<mode<<",1,"<<r.pressure[i]<<','<<p1<<','<<ds<<','<<dpost<<','
+                        out<<k<<','<<i<<','<<name<<",1,"<<r.pressure[i]<<','<<p1<<','<<ds<<','<<dpost<<','
                            <<(r.surface[i]?NAN:r.divPressure[i])<<','<<dp<<','<<dd<<','<<r.report.residual<<','<<r.report.tolerance<<'\n';
                 }catch(const Error& e){
-                    if(mode=="base"||e.code==7)throw;
-                    std::cerr<<k<<" "<<mode<<" "<<e.what()<<"\n";
-                    for(int i:ids)out<<k<<','<<i<<','<<mode<<",0,nan,nan,nan,nan,nan,nan,nan,nan,nan\n";
+                    if(name=="base"||name=="wet_base"||e.code==7)throw;
+                    std::cerr<<k<<" "<<name<<" "<<e.what()<<"\n";
+                    for(int i:ids)out<<k<<','<<i<<','<<name<<",0,nan,nan,nan,nan,nan,nan,nan,nan,nan\n";
                 }
             }
             out.flush();log.flush();

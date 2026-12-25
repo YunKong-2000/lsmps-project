@@ -29,6 +29,7 @@ exe=build/mac/lsmps_reference
 | `--tensor-gain G` | 仅用于 tensor，范围 0 至 0.2，默认 0.02。建议同时查看[小增益对照](TENSOR_SHIFT.md)，新选项仅适用于有壁且启用移位的算例 |
 | `--remap taylor`、`none`、`momentum`、`kinetic` 或 `mechanical` | 默认一阶 Taylor，另有仅移动位置、只保线动量、保线动量和角动量并匹配动能或机械能 |
 | `--shift-time T` | 以秒为单位，将限幅后的移位乘 min(1,dt/T)。省略时按步执行 |
+| `--pressure-wall wet`、`support`、`radial` 或 `combined` | 单层固壁压力行。原湿壁集合、几何支撑、三列备用基、两项联合。默认 wet。限有壁无进出口的水槽，不与秩修复或其他局部算子试验同时使用。stencil_mode=4 为三列基。详见[算子对照](WALL_OPERATOR.md) |
 | `--predict-shift` | 按相对法向速度补充预测压缩量，受原有壁面与表面约束 |
 | `--adaptive-cap C` | 局部放宽移位上限，C 在基础限幅与 0.2 之间，随时间尺度缩放 |
 | `--slide-shift` | 对 0.7h 内最近非飞溅流体邻居尝试有剩余额度的切向位移 |
