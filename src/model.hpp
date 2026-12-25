@@ -36,6 +36,8 @@ struct Settings {
     int run=3,retries=4,flush=10,stride=1;
     double filter=.1,confirmRadius=1.25,repulsion=.25;
     bool confirm=false,regular=false,tensor=false,unilateral=false,protectWall=false;
+    double cornerRadius=0;
+    bool correctCorner=false;
     double tensorGain=.02,shiftTime=0;
     Remap remap=Remap::Taylor;
     bool freezeSurface=false,shiftAudit=false;
@@ -94,7 +96,7 @@ struct Result {
     double shiftPx=0,shiftPy=0,shiftL=0,shiftPotential=0,shiftPath=0,shiftScale=0;
     bool shiftRejected=false;
     double shiftMax=0,shiftEnergy=0,impulse=0,minGap=0,shiftMomentum=0;
-    Ind splash,fitStatus,operators;
+    Ind splash,fitStatus,operators,enclosed;
     Vec localDU,localDV,ddcScale,smoothDU,smoothDV;
     Ind surface,risk,order,guard,provisional;
     Vec bias,ratio,normalFlux;

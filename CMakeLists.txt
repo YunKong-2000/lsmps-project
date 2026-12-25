@@ -42,6 +42,8 @@ function(register_tests target)
     add_test(NAME ${target}.remap COMMAND ${target} --case dam_break --dp .0125 --dt-max .00025
              --steps 90 --splash --shift tensor --wall-shift guarded --tensor-gain .005
              --remap mechanical --shift-time .0005 --shift-audit --check)
+    add_test(NAME ${target}.corner COMMAND ${target} --case dam_break --dp .025 --dt-max .001
+             --steps 12 --splash --corner-check --check)
     add_test(NAME ${target}.standing COMMAND ${target} --case standing_wave --dp 0.05 --steps 20 --check)
     add_test(NAME ${target}.forced COMMAND ${target} --case sloshing --dp 0.05 --steps 20 --check)
     add_test(NAME ${target}.decay COMMAND ${target} --case channel --case-dir ${CMAKE_CURRENT_SOURCE_DIR}/cases/stress/decay --steps 8 --check)

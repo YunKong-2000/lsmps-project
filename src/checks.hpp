@@ -277,7 +277,30 @@ inline void test_remap(){
     if(remap_velocity(rest,Remap::Mechanical,0,-9.81))
         throw Error(6,"stationary cloud cannot fund potential energy increase");
 }
+// A filled corner has an isolated void at the solid intersection.
+// Removing the middle disk opens a passage. The contact-line side stays open.
+inline void test_corner(){
+    D x(Vec{7.75,6.75,5.75,5.25,5.25}),y(Vec{2.75,2.75,2.75,1.75,.75});
+    I mark(Ind{0,0,0,0,0});
+    Points q{5,5,x.p,y.p,nullptr,0};
+    Stencil st{q,nullptr,nullptr,nullptr,1.,3.1,3.8};
+    st.splash=mark.p;
+    I flags(1);auto f=flags.p,skip=mark.p;
+    auto dir=directions();
+    each(1,LS_FOR(int){
+        CornerGas gas{};
+        gas.build(st,8.,.8);
+        bool enclosed=gas.enclosed(.55,1.23,0x06000000u,1.25,dir);
+        bool open=gas.enclosed(2.75,2.75,1u<<12,1.25,dir);
+        bool outer=gas.enclosed(3.2,1.23,0x06000000u,1.25,dir);
+        skip[1]=1;
+        gas.build(st,8.,.8);
+        f[0]=!enclosed||open||outer||!gas.reaches(.25,.25);
+    });
+    if(flags.at(0))throw Error(6,"corner connectivity regression");
+}
 void self_test(){
+    test_corner();
     test_remap();
     test_tensor_shift();
     test_splash();

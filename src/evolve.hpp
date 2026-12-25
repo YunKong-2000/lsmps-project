@@ -169,12 +169,21 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         throw Error(2,"wall shift experiments require active shifting and a solid wall");
     if(z.confirm && !(z.confirmRadius>z.strong && 2*z.confirmRadius<=c.expanded))
         throw Error(2,"confirmation probe outside neighbor support");
+    if(args.cornerShadow&&args.cornerCorrect)throw Error(2,"choose shadow or live corner check");
+    if(args.cornerAudit||args.cornerCorrect){
+        if(!dam||!z.confirm||args.cornerRadius<.5||args.cornerRadius>1.||
+           z.width<8*c.h||z.height<8*c.h)throw Error(2,"corner study requires verified dam_break and radius in [0.5,1]");
+        if(args.cornerAudit&&path.empty())throw Error(2,"impact audit requires output");
+        z.cornerRadius=args.cornerRadius;
+        z.correctCorner=args.cornerCorrect;
+    }else if(args.cornerRadius!=.75)throw Error(2,"corner radius requires corner study");
     if(args.end>0)z.end=args.end;
     if(args.period>=0)z.period=args.period;
     if(args.dump)throw Error(2,"--dump-ppe is for a fixed single projection");
     if(!path.empty()){
         save(path/"stabilization.json",[&](auto& o){
-            o<<J{{"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},
+            o<<J{{"corner_radius",z.cornerRadius},{"corner_check",z.correctCorner},{"corner_shadow",args.cornerShadow},
+                 {"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},
                  {"shift_audit",z.shiftAudit},{"filter",z.filter},{"pair_viscosity",z.viscosityPair},
                  {"volume_gain",0},{"reentry",0},{"splash_enabled",z.splash},{"rank_repair",z.rankRepair},
                  {"coupled_gradient",z.coupled},{"type_b",z.typeB},{"ddc",z.ddc},{"surface_smooth",z.smooth},{"projection",compatible?"compatible":"standard"},
@@ -218,6 +227,19 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         fs::create_directories(path/"fields");
         fs::create_directories(path/"pressure");
         particles.append(0,"initial.vtp");
+    }
+    std::ofstream corner,shadow,shadowSteps;
+    if(args.cornerAudit){
+        corner.exceptions(std::ios::badbit|std::ios::failbit);
+        corner.open(path/"corner.csv");
+        corner<<std::setprecision(17)<<"step,t,id,dx_h,y_h,fs,old_fs,splash,enclosed,arc,mode,fit,p,div_star,div_pressure,div_after,u_star,v_star,guard\n";
+    }
+    if(args.cornerShadow){
+        for(auto* o:{&shadow,&shadowSteps}){o->exceptions(std::ios::badbit|std::ios::failbit);*o<<std::setprecision(17);}
+        shadow.open(path/"shadow_probes.csv");
+        shadow<<"t,quantity,position,value,wet\n";
+        shadowSteps.open(path/"shadow.csv");
+        shadowSteps<<"step,t,changed,status,base_residual,alt_residual\n";
     }
     ParticleTrace trace(path,args,c);
     z.trace=trace.enabled;
@@ -300,6 +322,38 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                     throw;
                 }
                 ++retries;dt*=.5;normalDt=dt;
+            }
+        }
+        // Accepted predictor only. c still holds the previous accepted
+        // cloud, pressure guess and labels. The alternate solve is discarded.
+        if(args.cornerAudit){
+            int changed=0;
+            for(size_t i=0;i<n;++i){
+                changed+=r.enclosed[i];
+                double dx=(z.width-r.xp[i])/c.h,dy=r.yp[i]/c.h;
+                if(dx>10||dy>std::max(10.,.08/c.h+4.))continue;
+                corner<<accepted+1<<','<<time+dt<<','<<f.id[i]<<','<<dx<<','<<dy<<','<<r.surface[i]
+                      <<','<<f.surface[i]<<','<<r.splash[i]<<','<<r.enclosed[i]<<','<<r.arcs[i]
+                      <<','<<r.order[i]<<','<<r.fitStatus[i]<<','<<r.pressure[i]<<','<<r.div[i]
+                      <<','<<r.divPressure[i]<<','<<r.divAfter[i]<<','<<r.up[i]<<','<<r.vp[i]<<','<<r.guard[i]<<'\n';
+            }
+            if(args.cornerShadow&&changed){
+                Case alt=c;alt.cfg.correctCorner=true;alt.cfg.trace=false;
+                int failed=0;double residual=0;
+                try{
+                    auto other=project(alt,false);
+                    if(other.xp!=r.xp||other.yp!=r.yp||other.up!=r.up||other.vp!=r.vp)
+                        throw Error(7,"shadow predictor differs");
+                    for(size_t i=0;i<n;++i)
+                        if(r.surface[i]-other.surface[i]!=r.enclosed[i])
+                            throw Error(7,"shadow label mismatch");
+                    probes(shadow,alt,other,time+dt);
+                    residual=other.report.residual;
+                }catch(const Error& e){
+                    if(e.code<4||e.code>6)throw;
+                    failed=e.code;
+                }
+                shadowSteps<<accepted+1<<','<<time+dt<<','<<changed<<','<<failed<<','<<r.report.residual<<','<<residual<<'\n';
             }
         }
         ++accepted;time+=dt;
