@@ -53,6 +53,12 @@ void write_pressure(const fs::path& path,const std::vector<std::uint64_t>& ids,c
         array("Int32","surface",r.surface);array("Int32","risk",r.risk);
         array("Int32","stencil_mode",r.order);array("Int32","predictor_clipped",r.guard);
         array("Int32","splash_size",r.splash);array("Int32","fit_status",r.fitStatus);
+        array("Int32","operator_mask",r.operators);
+        array("Float64","local_du",r.localDU);array("Float64","local_dv",r.localDV);
+        if(!r.smoothDU.empty()){
+            array("Float64","smooth_du",r.smoothDU);array("Float64","smooth_dv",r.smoothDV);
+        }
+        array("Float64","ddc_scale",r.ddcScale);
         array("Int32","arc_candidate",r.provisional);
         array("UInt32","arc_mask",r.arcs);array("Float64","bias",r.bias);
         array("Float64","lap_ratio",r.ratio);array("Float64","div_pressure",r.divPressure);

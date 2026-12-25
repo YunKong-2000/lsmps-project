@@ -1,6 +1,7 @@
 #pragma once
 #include "impact.hpp"
 #include "compatible.hpp"
+#include "local.hpp"
 #include <iomanip>
 
 namespace ls {
@@ -247,6 +248,24 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     });
     check_status(flags,"local fit");
     st.fitStatus=fit;
+    I opFlags(n);
+    D opScale(n),Bx(z.typeB?adj.index.n:0),By(z.typeB?adj.index.n:0);
+    auto op=opFlags.p;auto scale=opScale.p,bx=Bx.p,by=By.p;
+    each(n,LS_FOR(int i){
+        op[i]=0;scale[i]=1.;
+        if(mask[i]||st.ridge(i)||low[i])return;
+        double R=again[i]?st.expanded:st.base;
+        if(z.typeB)op[i]=type_b_row(st,i,mask,R,bx,by)?1:16;
+        if(z.ddc)scale[i]=ddc_scale(st,i,R);
+    });
+    st.op=op;st.bx=bx;st.by=by;
+    Buffer<VelocitySlope> slopes(z.coupled?n:0);
+    auto grad=slopes.p;
+    if(z.typeB||z.coupled)each(n,LS_FOR(int i){
+        double R=again[i]?st.expanded:st.base;
+        if(st.typeB(i))st.divergence(i,R,u,v,d[i]);
+        if(grad)grad[i]=slope(st,i,R,u,v);
+    });
     int m=offsets(active,row);
     if(m==n&&!z.channel)throw Error(4,"unanchored pressure domain");
     I counts(m),ptr(m+1);
@@ -307,6 +326,10 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         if(pos!=rp[r+1] || !(diagonal>0)){fail[i]=3;return;}
         col[k0]=r;a[k0]=diagonal;
         b[r]=source/P;p[r]=guess?guess[i]/P:0;
+        if(z.ddc){
+            for(int k=k0;k<pos;++k)a[k]*=scale[i];
+            b[r]*=scale[i];
+        }
         for(int k=k0+1;k<pos;++k){
             int key=col[k],l=k;double value=a[k];
             while(l>k0&&col[l-1]>key){col[l]=col[l-1];a[l]=a[l-1];--l;}
@@ -322,12 +345,25 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     D pressure(n),un(total),vn(total),xn(n),yn(n),divFinal(n);
     auto pr=pressure.p,U=un.p,V=vn.p,X=xn.p,Y=yn.p,df=divFinal.p;
     each(n,LS_FOR(int i){pr[i]=mask[i]?0:P*p[rows[i]];});
+    D localX(n),localY(n);
+    auto du=localX.p,dv=localY.p;
     each(n,LS_FOR(int i){
         double dx=0,dy=0;
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
             double delta=j<n?pr[j]-pr[i]:Q[j-n]-(wall[j-n].kind==2?pr[i]:0);
             dx+=wx[k]*delta; dy+=wy[k]*delta;
+        }
+        du[i]=dv[i]=0;
+        if((z.coupled||z.ddc)&&!st.ridge(i)&&low[i]<2){
+            double xg=dx,yg=dy,s=rho*h/dt;
+            if(!low[i]){
+                op[i]|=local_gradient<5>(st,i,again[i]?st.expanded:st.base,grad,u,v,pr,Q,
+                                         s*h*d[i],s,z.ddc,xg,yg);
+            }else if(z.coupled){
+                op[i]|=local_gradient<2>(st,i,st.expanded,grad,u,v,pr,Q,0,s,false,xg,yg);
+            }
+            du[i]=(dx-xg)/s;dv[i]=(dy-yg)/s;dx=xg;dy=yg;
         }
         U[i]=u[i]-dt/(rho*h)*dx;V[i]=v[i]-dt/(rho*h)*dy;
         // For the smooth, inviscid standing wave use drift then kick.
@@ -338,6 +374,13 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     // Keep the production divergence (including nonlinear wall limiting)
     // separate from the linear constraints used by the Krylov iteration.
     if(z.dynamic)out.divPressure=measure_divergence(st,U,V,low,again,flags,divFinal,z);
+    if(z.smooth){
+        D sx(n),sy(n);
+        smooth_band(st,int(adj.index.n),mask,op,U,V,sx.p,sy.p);
+        out.smoothDU=sx.host();out.smoothDV=sy.host();
+        if(!z.projectionIters)
+            out.divRepair=measure_divergence(st,U,V,low,again,flags,divFinal,z);
+    }
     if(z.projectionIters){
         auto oldU=un.host(),oldV=vn.host();
         ConstraintData cc(st,int(adj.index.n),mask,again,z.wallWeight,z.surfaceRows);
@@ -345,14 +388,14 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         auto* shared=dynamic_cast<Native*>(&solver);
         correct_defect(cc.view(st),U,V,z.projectionIters,shared?shared->context:native.context,out.repair);
         out.repair.energy*=rho*h*h;
-        each(n,LS_FOR(int i){
-            bool drift=z.openTank&&z.slip&&z.nu==0&&!z.rough;
-            X[i]=x0[i]+dt*(drift?u0[i]:U[i]);Y[i]=y0[i]+dt*(drift?v0[i]:V[i]);
-        });
         out.divRepair=measure_divergence(st,U,V,low,again,flags,divFinal,z);
         auto newU=un.host(),newV=vn.host();
         for(int i=0;i<n;++i){out.deltaX[i]=newU[i]-oldU[i];out.deltaY[i]=newV[i]-oldV[i];}
     }
+    if(z.smooth||z.projectionIters)each(n,LS_FOR(int i){
+        bool drift=z.openTank&&z.slip&&z.nu==0&&!z.rough;
+        X[i]=x0[i]+dt*(drift?u0[i]:U[i]);Y[i]=y0[i]+dt*(drift?v0[i]:V[i]);
+    });
     D deltaV(n);
     auto clip=deltaV.p;
     each(n,LS_FOR(int i){
@@ -382,7 +425,8 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     }
     out.pairDE=pairDE;
     if(!z.dynamic)out.divPressure=out.divAfter;
-    if(!z.projectionIters)out.divRepair=out.divPressure;
+    if(!z.projectionIters&&!z.smooth)out.divRepair=out.divPressure;
+    out.operators=opFlags.host();out.ddcScale=opScale.host();out.localDU=localX.host();out.localDV=localY.host();
     out.splash=spray.host();out.fitStatus=fitFlags.host();
     out.surface=surface.host();
     out.normalFlux=flux.host();

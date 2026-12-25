@@ -31,6 +31,10 @@ function(register_tests target)
              --projection compatible --check)
     add_test(NAME ${target}.spray COMMAND ${target} --case dam_break --dp .0125 --dt-max .001
              --steps 101 --splash --rank-repair --check)
+    add_test(NAME ${target}.local_ops COMMAND ${target} --case dam_break --dp .0125 --dt-max .0005
+             --steps 45 --splash --rank-repair --coupled-gradient --type-b --ddc --surface-smooth --check)
+    add_test(NAME ${target}.local_static COMMAND ${target} --case hydrostatic --dp .03125 --dt-max .005
+             --steps 30 --splash --rank-repair --coupled-gradient --type-b --ddc --surface-smooth --check)
     add_test(NAME ${target}.standing COMMAND ${target} --case standing_wave --dp 0.05 --steps 20 --check)
     add_test(NAME ${target}.forced COMMAND ${target} --case sloshing --dp 0.05 --steps 20 --check)
     add_test(NAME ${target}.decay COMMAND ${target} --case channel --case-dir ${CMAKE_CURRENT_SOURCE_DIR}/cases/stress/decay --steps 8 --check)

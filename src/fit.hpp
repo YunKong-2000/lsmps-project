@@ -39,6 +39,9 @@ struct Stencil {
     double h,base,expanded,wetHeight=1.e300;
     const int* wet=nullptr;
     const int *splash=nullptr,*fitStatus=nullptr;
+    const int* op=nullptr;
+    const double *bx=nullptr,*by=nullptr;
+    LS_HD bool typeB(int i) const {return op && (op[i]&1);}
     LS_HD bool detached(int j) const {
         return splash && j<q.fluid && splash[j]!=0;
     }
@@ -117,6 +120,15 @@ struct Stencil {
         return true;
     }
     LS_HD bool divergence(int i,double rad,const double* u,const double* v,double& div) const {
+        if(typeB(i)){
+            div=0;
+            for(int k=off[i];k<off[i+1];++k){
+                int j=idx[k];
+                div+=bx[k]*(u[j]-u[i])+by[k]*(v[j]-v[i]);
+            }
+            div/=h;
+            return true;
+        }
         Fit<5> f{};
         double a[5]{},b[5]{},sum=0;
         for(int k=off[i];k<off[i+1];++k){

@@ -131,12 +131,14 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     auto& z=c.cfg;auto& f=c.cloud;
     z.dynamic=true;
     const bool dam=c.name=="dam_break";
-    z.filter=args.filter>=0?args.filter:(dam||z.channel||args.projection=="compatible"?0:z.rough?.25:.08);
+    z.coupled=args.coupled;z.typeB=args.typeB;z.ddc=args.ddc;z.smooth=args.smooth;
+    bool local=args.splash||args.rankRepair||z.coupled||z.typeB||z.ddc||z.smooth;
+    z.filter=args.filter>=0?args.filter:(local||dam||z.channel||args.projection=="compatible"?0:z.rough?.25:.08);
     if(dam&&z.filter>0)throw Error(2,"velocity filter disabled for dam projection experiments");
     if(args.pair&&!dam)throw Error(2,"pair comparison requires dam_break");
     z.splash=args.splash;z.rankRepair=args.rankRepair;
-    if((z.splash||z.rankRepair)&&(z.channel||args.pair||z.filter>0))
-        throw Error(2,"splash/rank study requires a closed or open tank or free patch without pair damping or filter");
+    if(local&&(z.channel||args.pair||z.filter>0))
+        throw Error(2,"local operator study requires a closed or open tank or free patch without pair damping or filter");
     z.viscosityPair=args.pair;
     bool compatible=args.projection=="compatible"||(dam&&args.projection.empty()&&!args.pair);
     if(compatible && ((!dam&&c.name!="hydrostatic")||z.filter>0||args.pair>0))
@@ -155,7 +157,8 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(!path.empty()){
         save(path/"stabilization.json",[&](auto& o){
             o<<J{{"filter",z.filter},{"pair_viscosity",z.viscosityPair},
-                 {"volume_gain",0},{"reentry",0},{"splash_enabled",z.splash},{"rank_repair",z.rankRepair},{"projection",compatible?"compatible":"standard"},
+                 {"volume_gain",0},{"reentry",0},{"splash_enabled",z.splash},{"rank_repair",z.rankRepair},
+                 {"coupled_gradient",z.coupled},{"type_b",z.typeB},{"ddc",z.ddc},{"surface_smooth",z.smooth},{"projection",compatible?"compatible":"standard"},
                  {"projection_iterations",z.projectionIters},{"wall_weight",z.wallWeight},{"surface_rows",z.surfaceRows},{"impact_limiter",z.rough},
                  {"trace_ids",args.traceIds},{"trace_steps",args.traceSteps}}.dump(2)<<"\n";
         });
@@ -188,7 +191,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(!path.empty()){
         for(auto* o:{&stats,&probe,&attempts}){o->exceptions(std::ios::badbit|std::ios::failbit);*o<<std::setprecision(17);}
         stats.open(path/"steps.csv");probe.open(path/"probes.csv");attempts.open(path/"attempts.csv");
-        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected,pair_delta_E,pressure_div_rms,linear_before,linear_after,repair_iters,repair_converged,repair_skipped,repair_max_dv,repair_delta_E,repair_div_rms,splash_count,splash_enter,splash_leave,rank_pressure,rank_velocity,ridge_count\n";
+        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected,pair_delta_E,pressure_div_rms,linear_before,linear_after,repair_iters,repair_converged,repair_skipped,repair_max_dv,repair_delta_E,repair_div_rms,splash_count,splash_enter,splash_leave,rank_pressure,rank_velocity,ridge_count,type_b_rows,coupled_rows,ddc_rows,smooth_rows,type_b_fallback,gradient_fallback,smooth_skipped\n";
         probe<<"t,quantity,position,value,wet\n";
         attempts<<"step,t,dt,attempt,status,reason\n";
         fs::create_directories(path/"fields");
@@ -328,6 +331,8 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
             }
         }
         limited+=guarded;linear+=first;ballistic+=free;rescue+=graph;discarded+=removedTags;
+        int opCounts[7]{};
+        for(int bits:r.operators)for(int b=0;b<7;++b)opCounts[b]+=(bits>>b)&1;
         int ns=0,enter=0,leave=0,np=0,nv=0,nr=0;
         for(size_t i=0;i<n;++i){
             bool was=!f.splash.empty()&&f.splash[i],now=r.splash[i]!=0;
@@ -351,7 +356,9 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                      <<r.shiftMax<<','<<r.shiftEnergy<<','<<r.shiftMomentum<<','<<ports.in<<','<<ports.out<<','
                      <<ports.target<<','<<ports.target-ports.in*c.h*c.h<<','<<1000*seconds<<','<<centerP<<','<<angular<<','<<velError<<','<<dropError<<','<<slotErr<<','<<guarded<<','<<first<<','<<free<<','<<graph<<','<<removedTags<<','<<r.pairDE<<','<<std::sqrt(rawDiv/m)<<','<<fix.before<<','<<fix.after<<','<<fix.iterations<<','<<fix.converged
                      <<','<<fix.skipped<<','<<fix.maxChange<<','<<fix.energy<<','<<std::sqrt(repairDiv/m)
-                     <<','<<ns<<','<<enter<<','<<leave<<','<<np<<','<<nv<<','<<nr<<'\n';
+                     <<','<<ns<<','<<enter<<','<<leave<<','<<np<<','<<nv<<','<<nr;
+                for(int count:opCounts)stats<<','<<count;
+                stats<<'\n';
             }
             if(accepted%z.flush==0||last){stats.flush();probe.flush();}
             if(scheduled){
@@ -372,7 +379,8 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         {"contacts",contacts},{"min_wall_gap_m",minGap},{"peak_contact_impulse",peakImpulse},
         {"surface_changes",changed},{"max_risk",peakRisk},{"total_iterations",totalIterations},
         {"elapsed_s",std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()}});
-    summary.update({{"pair_viscosity",z.viscosityPair},{"volume_gain",0},{"reentry",0},{"splash_enabled",z.splash},{"rank_repair",z.rankRepair},{"projection",compatible?"compatible":"standard"},
+    summary.update({{"pair_viscosity",z.viscosityPair},{"volume_gain",0},{"reentry",0},{"splash_enabled",z.splash},{"rank_repair",z.rankRepair},
+                 {"coupled_gradient",z.coupled},{"type_b",z.typeB},{"ddc",z.ddc},{"surface_smooth",z.smooth},{"projection",compatible?"compatible":"standard"},
                  {"projection_iterations",z.projectionIters},{"wall_weight",z.wallWeight},{"surface_rows",z.surfaceRows},{"pair_energy_loss",dissipated}});
     summary.update({{"splash_particle_steps",splashTotal},{"splash_enter",detachedTotal},
                     {"splash_leave",returnedTotal},{"ridge_particle_steps",rankTotal}});

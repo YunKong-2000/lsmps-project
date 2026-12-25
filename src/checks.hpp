@@ -70,6 +70,49 @@ inline void test_cloud(bool perturb,bool barrier,bool tank=false){
                 throw Error(6,"divergence-free affine field changed");
         }
     }
+    if(perturb&&!barrier&&!tank){
+        // Reproduce a divergence-free quadratic velocity and a quadratic
+        // pressure. A midpoint velocity jump vanishes for affine data.
+        Vec vx(n),vy(n),pressure(n);
+        for(int i=0;i<n;++i){
+            vx[i]=x[i]*x[i]+y[i];
+            vy[i]=x[i]-2*x[i]*y[i];
+            pressure[i]=2*x[i]*x[i]+3*x[i]*y[i]-y[i]*y[i]+x[i];
+        }
+        D U(vx),V(vy),P(pressure),du(n),dv(n),Bx(col.size()),By(col.size());
+        I labels(Ind(n,1)),ops(Ind(n,0)),status(n);
+        auto mask=labels.p,op=ops.p,fail=status.p;
+        auto bx=Bx.p,by=By.p,u=U.p,v=V.p,p=P.p;
+        Stencil trial=st;
+        trial.bx=bx;trial.by=by;trial.op=op;
+        each(n,LS_FOR(int i){
+            fail[i]=0;
+            if(!type_b_row(st,i,mask,3.1,bx,by))return;
+            op[i]=1;
+            double div=0;
+            trial.divergence(i,3.1,u,v,div);
+            if(!(fabs(div)<1e-8))fail[i]=1;
+        });
+        check_status(status,"Type B polynomial");
+        if(!ops.at(40))throw Error(6,"interior Type B inactive");
+        smooth_band(trial,int(col.size()),mask,op,u,v,du.p,dv.p);
+        if(!(ops.at(40)&8))throw Error(6,"smoother inactive");
+        for(double change:du.host())if(!(fabs(change)<1.e-8))throw Error(6,"solenoidal u changed");
+        for(double change:dv.host())if(!(fabs(change)<1.e-8))throw Error(6,"solenoidal v changed");
+        D Xfield(x),Yfield(y);
+        auto xx=Xfield.p,yy=Yfield.p;
+        Buffer<VelocitySlope> slopeField(n);auto g=slopeField.p;
+        each(n,LS_FOR(int i){g[i]=slope(trial,i,3.1,xx,yy);});
+        each(n,LS_FOR(int i){
+            double a=0,b=0;
+            int bits=local_gradient<5>(st,i,3.1,g,xx,yy,p,nullptr,2.,3.,true,a,b);
+            double s=ddc_scale(st,i,3.1);
+            if(!(fabs(a-4*xx[i]-3*yy[i]-1)<1.e-8&&fabs(b-3*xx[i]+2*yy[i])<1.e-8&&
+                 s>0&&s<1&&(bits&4)))fail[i]=2;
+            if(i==40&&!(bits&2))fail[i]=3;
+        });
+        check_status(status,"midpoint and DDC polynomial");
+    }
     st.wet=nullptr;
     D gx(col.size()),gy(col.size()),lap(col.size());
     auto a=gx.p,b=gy.p,l=lap.p;

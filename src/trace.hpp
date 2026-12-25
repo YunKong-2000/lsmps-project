@@ -32,7 +32,7 @@ struct ParticleTrace {
         }
         samples.open(path/"trace.csv");
         edges.open(path/"edges.csv");
-        samples<<"step,retry,t0,t_trial,dt,id,events,x,y,u0,v0,u_star,v_star,u_project,v_project,u_final,v_final,surface,prior_surface,candidate,arc_bits,risk,mode,predictor_guard,wall_dv,neighbors,wall_flux_rows,dmin_h,bias,lap_ratio,div_star,div_corrected,p_pa,p_old_pa,diag,reentry_diag,source_div_pa,source_flux_pa,source_bulk_pa,neighbor_pa,row_residual_pa,accel_x,accel_y,iterations,true_residual,tolerance,repair_du,repair_dv,div_pressure,div_repair,splash_size,fit_status\n";
+        samples<<"step,retry,t0,t_trial,dt,id,events,x,y,u0,v0,u_star,v_star,u_project,v_project,u_final,v_final,surface,prior_surface,candidate,arc_bits,risk,mode,predictor_guard,wall_dv,neighbors,wall_flux_rows,dmin_h,bias,lap_ratio,div_star,div_corrected,p_pa,p_old_pa,diag,reentry_diag,source_div_pa,source_flux_pa,source_bulk_pa,neighbor_pa,row_residual_pa,accel_x,accel_y,iterations,true_residual,tolerance,repair_du,repair_dv,div_pressure,div_repair,splash_size,fit_status,operator_mask,local_du,local_dv,ddc_scale,smooth_du,smooth_dv\n";
         edges<<"step,retry,id,kind,neighbor,x,y,dist_h,surface,mode,pressure_or_hq_pa,lap_weight,gx_weight,gy_weight,lap_contribution_pa,accel_x,accel_y\n";
     }
     void record(int step,int retry,double time,const Case& c,const Result& r){
@@ -85,7 +85,8 @@ struct ParticleTrace {
                    <<','<<r.div[i]<<','<<r.divAfter[i]<<','<<r.pressure[i]<<','
                    <<(c.previousPressure.empty()?0:c.previousPressure[i])<<','<<diagonal<<','<<0<<','<<source<<','
                    <<flux<<','<<0<<','<<sum<<','<<residual<<','<<ax<<','<<ay<<','<<r.report.iterations
-                   <<','<<r.report.residual<<','<<r.report.tolerance<<','<<r.deltaX[i]<<','<<r.deltaY[i]<<','<<r.divPressure[i]<<','<<r.divRepair[i]<<','<<r.splash[i]<<','<<r.fitStatus[i]<<'\n';
+                   <<','<<r.report.residual<<','<<r.report.tolerance<<','<<r.deltaX[i]<<','<<r.deltaY[i]<<','<<r.divPressure[i]<<','<<r.divRepair[i]<<','<<r.splash[i]<<','<<r.fitStatus[i]<<','<<r.operators[i]<<','<<r.localDU[i]<<','<<r.localDV[i]<<','<<r.ddcScale[i]
+                   <<','<<(r.smoothDU.empty()?0:r.smoothDU[i])<<','<<(r.smoothDV.empty()?0:r.smoothDV[i])<<'\n';
         }
         if(retry||step%32==0){samples.flush();edges.flush();}
     }

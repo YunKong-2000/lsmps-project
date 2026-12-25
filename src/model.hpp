@@ -41,6 +41,7 @@ struct Settings {
     double wallWeight=.25;
     bool surfaceRows=true;
     bool splash=false,rankRepair=false;
+    bool coupled=false,typeB=false,ddc=false,smooth=false;
     bool trace=false;
     bool rough=false;
     bool dynamic=false,shift=false,slip=false,channel=false,openTank=false;
@@ -85,7 +86,8 @@ struct Result {
     Report report;
     int expanded=0,risks=0,lowOrder=0,contacts=0;
     double shiftMax=0,shiftEnergy=0,impulse=0,minGap=0,shiftMomentum=0;
-    Ind splash,fitStatus;
+    Ind splash,fitStatus,operators;
+    Vec localDU,localDV,ddcScale,smoothDU,smoothDV;
     Ind surface,risk,order,guard,provisional;
     Vec bias,ratio,normalFlux;
     std::vector<unsigned> arcs;

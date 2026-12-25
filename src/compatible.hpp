@@ -90,6 +90,13 @@ struct ConstraintData {
             }
             if(i<n){
                 if(st.detached(i)||(surface[i]&&!freeRows))return;
+                if(st.typeB(i)){
+                    for(int k=st.off[i];k<st.off[i+1];++k){
+                        x[k]=st.bx[k];y[k]=st.by[k];
+                        dx[i]-=x[k];dy[i]-=y[k];
+                    }
+                    return;
+                }
                 double radius=retry[i]?st.expanded:st.base;
                 Fit<5> f{};
                 if(!st.factor(i,radius,false,f)){
