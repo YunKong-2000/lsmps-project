@@ -1,6 +1,14 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-25。当前求解器版本 `782f69a`，压力采集基准 `0c24f04`，移位基准 `9488005`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-25。当前求解器版本 `afe7547`，压力采集基准 `0c24f04`，移位基准 `9488005`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第十五轮　近壁压力拉普拉斯与散度联合离散
+
+[理论与验证](JOINT_WALL.md) · [联合算子](src/joint_wall.hpp) · [再现与扰动](verification/joint_bench.cpp) · [冻结重放](verification/joint_frozen.py) · [动态对照](verification/joint_runs.sh)
+
+- 单独改变近壁 PPE 散度，仿射修正恢复了刚体转动与线性剪切的局部再现。固定 995 帧的几何支撑联合方案消除了目标压力对湿干标志的直接敏感性。未改变原压力梯度、速度校正、自由面、P+A 和物理壁面数据。
+- 主试验 24 组溃坝、12 组静水，另做 9 组局部混合敏感性实验。几何支撑配仿射修正在 A100 5 mm 下 P1 原峰为 20.64 kPa，但长时静水失稳。保留 independent 为默认。主机 43/43，A100 针对性测试 8/8，短测 memcheck 零错误、零泄漏。
+- 数据目录为 `results/joint` 与 `results/series/afe7547`。
 
 ## 第十四轮　单层壁面压力算子与湿干标志
 

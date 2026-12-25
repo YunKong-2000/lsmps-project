@@ -12,13 +12,23 @@ def batch(path):
         if not any((f/n).exists() for n in ('failure.json','summary.json')):continue
         r,settings=audit(f)
         cfg,opt,*_=settings
-        assert r['tag']==opt.pop('pressure_wall')
+        pressure=opt.pop('pressure_wall')
+        divergence=opt.pop('wall_divergence','independent')
+        assert r['tag']==f'{pressure}_{divergence}' or (r['tag']==pressure and divergence=='independent')
+        r.update(pressure_wall=pressure,wall_divergence=divergence)
         assert r['predict_shift'] and r['adaptive_cap']==.04 and not r['slide_shift'] and not r['volume_shift']
         if not rows:ref=settings
         assert settings==ref
         s=read(f/'steps.csv')
         for k in ('radial_pressure_rows','graph_rows','flips'):
             r[k]=int(sum(s[k]))
+        if 'joint_rows' in s.dtype.names:
+            r.update(joint_rows=int(sum(s['joint_rows'])),joint_fallback=int(sum(s['joint_fallback'])))
+            if divergence=='independent':assert not r['joint_rows']
+        if cfg['case']=='hydrostatic':
+            for threshold in (1.e-6,.001,.1):
+                hit=s['u_max']>=threshold
+                if hit.any():r[f'time_to_{threshold}']=s['t'][np.argmax(hit)]
         r['max_linear_residual_ratio']=np.max(s['true_residual']/s['tolerance'])
         if cfg['case']=='dam_break':
             t,x,levels,p=signal(f)
