@@ -129,9 +129,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         classify_splash(st,detached);
         st.splash=detached;
     }
-    D participation(z.continuousWall?nw:0);
-    st.participation=participation.p;
-    if(z.dynamic){wet_samples(st,wet.p,participation.p);st.wet=wet.p;}
+    if(z.dynamic){wet_samples(st,wet.p);st.wet=wet.p;}
     else if(nw)st.wetHeight=*std::max_element(f.y.begin(),f.y.end())+.5*h;
     if(z.dynamic) regularize(st,u,v,z);
     double pairDE=dissipate(st,u,v,z.viscosityPair,dt,std::sqrt(P/rho),rho);
@@ -170,7 +168,10 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
             for(int k=off[i];k<off[i+1];++k)wx[k]=wy[k]=L[k]=0.;
             return;
         }
-        if(z.dynamic && !z.channel){
+        if(z.dynamic&&!z.channel&&z.detector!=Detector::Arc){
+            auto tag=scan_surface(st,i,z,dirs);
+            mask[i]=tag.surface;arcs[i]=tag.open;
+        }else if(z.dynamic && !z.channel){
             arcs[i]=exposure(st,i,z.strong,dirs);
             mask[i]=starts(arcs[i],z.run)!=0;
         }
@@ -180,7 +181,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         Quality qualityRow{};
         if(ok)qualityRow=quality(st,i,radius,wx,wy,L);
         bool warn=!ok||qualityRow.bias>z.bias||qualityRow.ratio<=z.ratio;
-        if(z.dynamic&&!mask[i]&&!z.channel&&warn){
+        if(z.dynamic&&!mask[i]&&!z.channel&&z.detector==Detector::Arc&&warn){
             unsigned weak=exposure(st,i,z.weak,dirs);
             if((starts(weak,z.run)&&starts(exposure(st,i,z.weak,half),z.run)) ||
                (weak && (oldMask[i] || !ok || qualityRow.ratio<z.ratio))){

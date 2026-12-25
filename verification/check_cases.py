@@ -44,6 +44,10 @@ def check(name):
     assert 0 <= cfg['shift']['tensor_gain'] <= .2
     assert cfg['wall'] in ('slip', 'no_slip', 'none')
     s = cfg['spatial']
+    assert s['surface_mode'] in ('legacy','verified','count','cone','disk','sector')
+    assert 1 < s['scan_radius_over_dp'] <= s['retry_support_over_dp']
+    assert 0 < s['count_ratio'] <= 1 and 0 < s['cone_half_angle_deg'] <= 90
+    assert 1 <= s['disk_run'] <= 32
     assert s['arc_bins'] == 32 and 0 < s['arc_run'] <= 32
     assert s['retry_support_over_dp'] > s['support_over_dp'] >= 2*max(s['arc_radii_over_dp'])
     g = -cfg['gravity_m_s2'][1]

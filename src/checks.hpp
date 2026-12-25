@@ -2,7 +2,7 @@
 #include "engine.hpp"
 
 namespace ls {
-inline void test_cloud(bool perturb,bool barrier,bool tank=false,bool weighted=false){
+inline void test_cloud(bool perturb,bool barrier,bool tank=false){
     Vec x,y;
     for(int i=0;i<9;++i)for(int j=0;j<9;++j){
         x.push_back(j+.5+(perturb?.13*std::sin(7*i+j):0));
@@ -34,8 +34,6 @@ inline void test_cloud(bool perturb,bool barrier,bool tank=false,bool weighted=f
         if(actual!=expected) throw Error(4,"neighbor set mismatch");
     }
     Stencil st{pts,samples.p,edges.offset.p,edges.index.p,1,3.1,3.8};
-    D weights(weighted?Vec(walls.size(),.6):Vec{});
-    st.participation=weights.p;
     if(tank){
         // Includes both fluid->wall and wall->fluid contributions.
         I wet(Ind(walls.size(),1)), retry(Ind(fluid,0));
@@ -176,11 +174,6 @@ inline void test_splash(){
     try{project(c,false);}
     catch(const Error& e){refused=e.code==4&&std::string(e.what()).find("local fit at particle 0, reason 2")!=std::string::npos;}
     if(!refused)throw Error(6,"lost unmodified ID 190 failure");
-    c.cfg.continuousWall=true;
-    auto kept=project(c,false);
-    if(kept.fitStatus[0]!=0||kept.surface[0]||kept.row[0]<0||!std::isfinite(kept.pressure[0]))
-        throw Error(6,"smooth wall participation lost ID 190");
-    c.cfg.continuousWall=false;
     c.cfg.rankRepair=true;
     auto fixed=project(c,false);
     if(fixed.fitStatus[0]!=7||fixed.surface[0]||fixed.row[0]<0||!std::isfinite(fixed.pressure[0]))
@@ -311,12 +304,38 @@ inline void test_wall_model(){
         a=-.01*w.nx;b=-.01*w.ny;
         project_clearance(st,i,a,b);
         if(!(fabs(a*w.nx+b*w.ny+.01)<1e-12))fail[i]=2;
-        if(participation_weight(1.)!=1.||participation_weight(1.5)!=0.||
-           participation_weight(1.25)!=.5||fabs(participation_weight(1.15)-.784)>1.e-12)fail[i]=3;
     });
-    check_status(status,"clearance and participation");
+    check_status(status,"wall clearance");
+}
+// Relabel the very same downward neighbor as a dry wall sample. No
+// detector may change its decision; the exposed upper edge stays open.
+inline void test_surface(){
+    D x(Vec{0.,1.,0.,-1.,0.}),y(Vec{0.,0.,1.,0.,-1.});
+    I idx(Ind{1,2,3,4}),ptr(Ind{0,4}),dry(Ind{0}),flags(1);
+    Buffer<Wall> wall(std::vector<Wall>{{0.,-1.,0.,-1.,1.,0}});
+    Stencil all{{5,5,x.p,y.p,nullptr,0},nullptr,ptr.p,idx.p,1.,3.1,3.8};
+    auto mixed=all;
+    mixed.q.fluid=4;mixed.wall=wall.p;mixed.wet=dry.p;
+    I edge(Ind{1,3,4});auto top=mixed;
+    I fewer(Ind{0,3});
+    top.off=fewer.p;top.idx=edge.p;
+    auto fail=flags.p;
+    auto dirs=directions();
+    for(auto name:{"count","cone","disk","sector"}){
+        Settings z{};
+        z.scanRadius=1.3;z.coneAngle=55.;z.countRatio=.9;z.diskRun=2;
+        configure_surface(z,name,3.8);
+        each(1,LS_FOR(int i){
+            auto fluid=scan_surface(all,i,z,dirs);
+            auto withWall=scan_surface(mixed,i,z,dirs);
+            auto exposed=scan_surface(top,i,z,dirs);
+            fail[i]=fluid.surface||withWall.surface||!exposed.surface||fluid.open!=withWall.open;
+        });
+        check_status(flags,name);
+    }
 }
 void self_test(){
+    test_surface();
     test_wall_model();
     test_remap();
     test_tensor_shift();
@@ -326,7 +345,6 @@ void self_test(){
     test_cloud(true,false);
     test_cloud(true,true);
     test_cloud(true,false,true);
-    test_cloud(true,false,true,true);
     I flag(1); auto f=flag.p;
     each(1,LS_FOR(int){
         Fit<5> singular{};

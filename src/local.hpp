@@ -110,7 +110,7 @@ LS_HD inline int local_gradient(Stencil st,int i,double R,const VelocitySlope* g
         }
         double jump=nx*du+ny*dv;
         double midpoint[5]={nx,ny,nx*x,.5*(nx*y+ny*x),ny*y};
-        observe(m,f,wall?B:midpoint,(wall?dp:dp/r)-.5*scale*jump,norm_weight(r,wall?.6:1.2)*st.wall_factor(j));
+        observe(m,f,wall?B:midpoint,(wall?dp:dp/r)-.5*scale*jump,norm_weight(r,wall?.6:1.2));
         added|=2;
     }
     if constexpr(N==5){

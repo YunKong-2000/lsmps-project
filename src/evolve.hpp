@@ -145,11 +145,17 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         throw Error(2,"compatible projection requires dam_break or hydrostatic with --filter 0 and no pair damping");
     z.projectionIters=compatible?args.projectionIters:0;
     z.wallWeight=args.wallWeight;z.surfaceRows=args.surfaceRows;
-    if(!args.surface.empty())z.confirm=args.surface=="verified";
+    if(args.scanRadius)z.scanRadius=args.scanRadius;
+    if(args.coneAngle)z.coneAngle=args.coneAngle;
+    if(args.countRatio)z.countRatio=args.countRatio;
+    if(args.diskRun)z.diskRun=args.diskRun;
+    configure_surface(z,args.surface.empty()?surface_name(z):args.surface,c.expanded);
+    if((args.scanRadius&&z.detector==Detector::Arc)||(args.coneAngle&&z.detector!=Detector::Cone&&z.detector!=Detector::Sector)||
+       (args.countRatio&&z.detector!=Detector::Count)||(args.diskRun&&z.detector!=Detector::Disk)||
+       (z.channel&&z.detector!=Detector::Arc))throw Error(2,"incompatible surface settings");
     if(!args.shift.empty()){
         z.shift=args.shift!="off";z.tensor=args.shift=="tensor";z.regular=z.tensor||args.shift=="regular";
     }
-    z.continuousWall=args.continuousWall;
     if(!args.shiftWall.empty()){
         z.clearanceShift=args.shiftWall=="clearance";
         z.protectWall=args.shiftWall=="guarded";
@@ -178,7 +184,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(args.dump)throw Error(2,"--dump-ppe is for a fixed single projection");
     if(!path.empty()){
         save(path/"stabilization.json",[&](auto& o){
-            o<<J{{"continuous_wall",z.continuousWall},
+            o<<J{
                  {"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},
                  {"shift_audit",z.shiftAudit},{"filter",z.filter},{"pair_viscosity",z.viscosityPair},
                  {"volume_gain",0},{"reentry",0},{"splash_enabled",z.splash},{"rank_repair",z.rankRepair},
@@ -192,7 +198,13 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         active["shift"]["repulsion"]=z.repulsion;
         active["shift"]["wall"]=z.clearanceShift?"clearance":z.protectWall?"guarded":z.unilateral?"unilateral":"locked";
         active["shift"]["tensor_gain"]=z.tensorGain;
-        active["spatial"]["surface_mode"]=z.confirm?"verified":"legacy";
+        active["spatial"]["surface_mode"]=surface_name(z);
+        if(z.detector!=Detector::Arc){
+            active["spatial"]["scan_radius_over_dp"]=z.scanRadius;
+            active["spatial"]["cone_half_angle_deg"]=z.coneAngle;
+            active["spatial"]["disk_run"]=z.diskRun;
+            active["spatial"]["count_ratio"]=z.countRatio;
+        }
         active["spatial"]["confirm_radius_over_dp"]=z.confirmRadius;
         active["output"]["field_period_s"]=z.period;
         save(path/"config.json",[&](auto& o){o<<active.dump(2)<<"\n";});
@@ -445,8 +457,8 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(args.check&&c.name=="hydrostatic"&&changed)throw Error(6,"unexpected hydro surface changes");
     summary.update({{"predictor_clipped",limited},{"linear_gradient",linear},{"ballistic",ballistic},
                     {"graph_rows",rescue},{"arc_rejected",discarded},
-                    {"surface_mode",z.confirm?"verified":"legacy"},{"impact_limiter",z.rough},
-                    {"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},{"tensor_gain",z.tensorGain},{"continuous_wall",z.continuousWall},{"wall_shift",z.clearanceShift?"clearance":z.protectWall?"guarded":z.unilateral?"unilateral":"locked"},{"shift_mode",z.tensor?"tensor":z.regular?"regular":z.shift?"zoned":"off"}});
+                    {"surface_mode",surface_name(z)},{"impact_limiter",z.rough},
+                    {"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},{"tensor_gain",z.tensorGain},{"wall_shift",z.clearanceShift?"clearance":z.protectWall?"guarded":z.unilateral?"unilateral":"locked"},{"shift_mode",z.tensor?"tensor":z.regular?"regular":z.shift?"zoned":"off"}});
     if(c.name=="hydrostatic")summary["max_discrete_pressure_error"]=maxPressureError;
     if(f.x.size()+ports.out!=initialN+ports.in)throw Error(6,"particle balance failure");
     if(args.check && c.name=="hydrostatic" && (peakSpeed>1e-5||maxPressureError>1.e-4))

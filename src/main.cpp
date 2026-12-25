@@ -25,8 +25,9 @@ struct Args {
     int steps=0;
     bool dynamic=false,mms=false;
     std::string shift,shiftWall,surface,traceIds,traceSteps;
-    bool continuousWall=false;
     bool cornerAudit=false;
+    double scanRadius=0,coneAngle=0,countRatio=0;
+    int diskRun=0;
     double tensorGain=-1,shiftTime=0;
     std::string remap="taylor";
     bool freezeSurface=false,shiftAudit=false;
@@ -66,7 +67,6 @@ Args parse(int argc,char** argv){
         else if(flag=="--type-b"){args.typeB=true;args.dynamic=true;}
         else if(flag=="--ddc"){args.ddc=true;args.dynamic=true;}
         else if(flag=="--surface-smooth"){args.smooth=true;args.dynamic=true;}
-        else if(flag=="--continuous-wall"){args.continuousWall=true;args.dynamic=true;}
         else if(flag=="--impact-audit"){args.cornerAudit=true;args.dynamic=true;}
         else if(flag.rfind("--corner-",0)==0)
             throw Error(2,"regional corner overrides retired; see CORNER.md for historical replay");
@@ -96,7 +96,15 @@ Args parse(int argc,char** argv){
         else if(flag=="--field-period")args.period=positive();
         else if(flag=="--surface"){
             args.surface=value();
-            if(args.surface!="legacy" && args.surface!="verified")throw Error(2,"invalid surface mode");
+            if(args.surface.empty())throw Error(2,"empty surface mode");
+            args.dynamic=true;
+        }else if(flag=="--surface-range"){args.scanRadius=positive();args.dynamic=true;
+        }else if(flag=="--cone-angle"){args.coneAngle=positive();args.dynamic=true;
+        }else if(flag=="--count-ratio"){args.countRatio=positive();args.dynamic=true;
+        }else if(flag=="--disk-run"){
+            double v=positive();
+            if(v!=std::floor(v)||v>32)throw Error(2,"invalid disk run");
+            args.diskRun=int(v);
             args.dynamic=true;
         }
         else if(flag=="--shift"){

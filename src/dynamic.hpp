@@ -51,6 +51,62 @@ LS_HD inline unsigned confirm_arc(Stencil st,int i,unsigned bits,Settings z,cons
     unsigned open=bits & exposure(st,i,z.confirmRadius,d);
     return starts(open,2)?open:0;
 }
+// A wall sample and a fluid particle enter with exactly the same geometry.
+// The wet mask belongs to the boundary equations only. No wall distance,
+// normal, arc history or pressure-fit condition enters these classifiers.
+struct SurfaceTest {
+    bool surface=false;
+    double nx=0,ny=0;
+    unsigned open=0;
+};
+LS_HD inline SurfaceTest scan_surface(Stencil st,int i,const Settings& z,const Directions& dirs){
+    const auto q=st.q;
+    const double r=z.scanRadius*st.h;
+    int count=0;
+    double nx=0,ny=0;
+    unsigned bits=~0u;
+    const bool sector=z.detector==Detector::Sector;
+    for(int k=st.off[i];k<st.off[i+1];++k){
+        int j=st.idx[k];if(st.detached(j))continue;
+        double x=q.x[j]-q.x[i],y=q.y[j]-q.y[i],d2=x*x+y*y;
+        if(d2>=r*r||d2<=1.e-20*st.h*st.h)continue;
+        ++count;
+        if(z.detector==Detector::Disk||sector){
+            // Sector uses a fixed angle; a disk of diameter r instead
+            // subtends an angle depending on the neighbor's distance.
+            double threshold=sector?z.coneCos*sqrt(d2):d2/r;
+            for(int a=0;a<32;++a)
+                if(x*dirs.x[a]+y*dirs.y[a]>=threshold-1.e-12*r)bits&=~(1u<<a);
+            if(!bits)return {};
+        }else{
+            double d=sqrt(d2);
+            nx-=x/d;ny-=y/d;
+        }
+    }
+    if(z.detector==Detector::Disk||sector){
+        int gaps=0;
+        for(int a=0;a<32;++a)if(bits&(1u<<a)){
+            nx+=dirs.x[a];ny+=dirs.y[a];
+            gaps+=!(bits&(1u<<((a+1)%32)));
+        }
+        double norm=hypot(nx,ny);
+        bool unique=gaps==1&&norm>1.e-10;
+        return {starts(bits,sector?1:z.diskRun)!=0,unique?nx/norm:0.,unique?ny/norm:0.,bits};
+    }
+    double norm=hypot(nx,ny);
+    bool valid=norm>1.e-10;
+    if(valid){nx/=norm;ny/=norm;}else{nx=ny=0.;}
+    if(z.detector==Detector::Count)
+        return {count<z.countRatio*z.referenceCount,nx,ny,0};
+    if(!valid)return {count==0,0.,0.,0};
+    for(int k=st.off[i];k<st.off[i+1];++k){
+        int j=st.idx[k];if(st.detached(j))continue;
+        double x=q.x[j]-q.x[i],y=q.y[j]-q.y[i],d2=x*x+y*y;
+        if(d2<r*r&&d2>1.e-20*st.h*st.h&&nx*x+ny*y>=z.coneCos*sqrt(d2))return {};
+    }
+    return {true,nx,ny,0};
+}
+
 // Bounded component search in the visible fluid adjacency at R_exp.
 // Stop on discovering a fifth vertex. A long, thin connected arm cannot
 // become spray just because the end particle has only one neighbor.
@@ -73,27 +129,11 @@ LS_HD inline int small_component(Stencil st,int i){
 inline void classify_splash(Stencil st,int* labels){
     each(st.q.fluid,LS_FOR(int i){labels[i]=small_component(st,i);});
 }
-// A single coefficient for every visible solid sample. The nearest
-// distance is Lipschitz for fixed eligibility. The end slopes vanish.
-LS_HD inline double participation_weight(double r){
-    double s=fmax(0.,fmin(1.,3.-2.*r));
-    return s*s*(3.-2.*s);
-}
-inline void wet_samples(Stencil st,int* wet,double* participation=nullptr){
-    // Distances to the fluid are evaluated locally, including at an advancing toe.
+// Only the physical wall conditions use a wet/dry mask. The new geometric
+// surface tests use all visible samples and never consult this mask.
+inline void wet_samples(Stencil st,int* wet){
     each(st.q.total-st.q.fluid,LS_FOR(int s){
         int i=st.q.fluid+s;
-        if(participation){
-            double best=2.25;
-            for(int k=st.off[i];k<st.off[i+1];++k){
-                int j=st.idx[k];if(j>=st.q.fluid||st.detached(j))continue;
-                double dx=(st.q.x[i]-st.q.x[j])/st.h,dy=(st.q.y[i]-st.q.y[j])/st.h;
-                best=fmin(best,dx*dx+dy*dy);
-            }
-            participation[s]=st.wall[s].kind==0?participation_weight(sqrt(best)):1.;
-            wet[s]=participation[s]>0.;
-            return;
-        }
         bool hit=st.wall[s].kind!=0;
         for(int k=st.off[i];k<st.off[i+1]&&!hit;++k){
             int j=st.idx[k];if(j>=st.q.fluid||st.detached(j))continue;
@@ -215,16 +255,14 @@ struct Geometry {
     Buffer<Wall> wall;
     Buffer<Segment> faces;
     I wet;
-    D participation;
     Points points;
     Adjacency adj;
     Stencil stencil;
     Geometry(const Case& c,const Vec& X,const Vec& Y):
         x(X.size()+c.cloud.walls.size()),y(x.n),wall(c.cloud.walls),faces(c.cloud.segments),
-        wet(wall.n),participation(c.cfg.continuousWall?wall.n:0),points{int(X.size()),int(x.n),x.p,y.p,faces.p,int(faces.n)},
+        wet(wall.n),points{int(X.size()),int(x.n),x.p,y.p,faces.p,int(faces.n)},
         adj(prepare(c,X,Y)),stencil{points,wall.p,adj.offset.p,adj.index.p,c.h,c.support,c.expanded,1e300,wet.p}{
-        stencil.participation=participation.p;
-        wet_samples(stencil,wet.p,participation.p);
+        wet_samples(stencil,wet.p);
     }
     Adjacency prepare(const Case& c,const Vec& X,const Vec& Y){
         D a(X),b(Y);
@@ -246,7 +284,7 @@ inline void add_viscosity(const Case& c,double* u,double* v){
     if(z.splash){
         classify_splash(st,spray.p);
         st.splash=spray.p;
-        wet_samples(st,g.wet.p,g.participation.p);
+        wet_samples(st,g.wet.p);
     }
     D du(st.q.fluid),dv(st.q.fluid);
     auto a=du.p,b=dv.p;
@@ -340,10 +378,14 @@ void redistribute(const Case& c,Result& r){
     I surf(n);D nx(n),ny(n);
     auto fs=surf.p;auto ex=nx.p,ey=ny.p;
     I splash(r.splash);st.splash=z.splash?splash.p:nullptr;
-    if(z.continuousWall&&z.splash)wet_samples(st,g.wet.p,g.participation.p);
     auto tagged=Buffer<int>(r.surface);auto was=tagged.p;
     each(n,LS_FOR(int i){
         if(st.detached(i)){fs[i]=1;ex[i]=ey[i]=0;return;}
+        if(z.detector!=Detector::Arc){
+            auto tag=scan_surface(st,i,z,dir);
+            fs[i]=tag.surface;ex[i]=tag.nx;ey[i]=tag.ny;
+            return;
+        }
         unsigned bits=z.channel?0:exposure(st,i,z.strong,dir);
         if(!z.channel&&was[i]&&!starts(bits,z.run))bits=exposure(st,i,z.weak,dir);
         bits=confirm_arc(st,i,bits,z,dir);

@@ -41,10 +41,6 @@ struct Stencil {
     const int *splash=nullptr,*fitStatus=nullptr;
     const int* op=nullptr;
     const double *bx=nullptr,*by=nullptr;
-    const double* participation=nullptr;
-    LS_HD double wall_factor(int j) const {
-        return participation&&j>=q.fluid?participation[j-q.fluid]:1.;
-    }
     LS_HD bool typeB(int i) const {return op && (op[i]&1);}
     LS_HD bool detached(int j) const {
         return splash && j<q.fluid && splash[j]!=0;
@@ -70,7 +66,7 @@ struct Stencil {
             B[0]=x; B[1]=y; B[2]=x*x; B[3]=x*y; B[4]=y*y;
         }
         double t=1-dist/radius;
-        return t*t*wall_factor(j);
+        return t*t;
     }
     // Fit a constant and linear terms to fluid velocities for a wall trace.
     LS_HD bool trace(int i,double rad,const double* u,const double* v,double& ux,double& uy) const {

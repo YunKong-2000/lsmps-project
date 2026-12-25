@@ -114,9 +114,8 @@ struct ConstraintData {
                 return;
             }
             if(!st.wet[i-n])return;
-            double rowScale=weight*sqrt(st.wall_factor(i));
-            dx[i]=rowScale*st.wall[i-n].nx;
-            dy[i]=rowScale*st.wall[i-n].ny;
+            dx[i]=weight*st.wall[i-n].nx;
+            dy[i]=weight*st.wall[i-n].ny;
             int closest=-1;double best=1.e300;
             for(int pass=0;pass<2;++pass){
                 double R=pass?st.expanded:st.base;

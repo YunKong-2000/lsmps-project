@@ -29,14 +29,18 @@ struct Control {
     int limit=1500,recheck=25;
 };
 enum class Remap { Taylor, None, Momentum, Kinetic, Mechanical };
+enum class Detector { Arc, Count, Cone, Disk, Sector };
 struct Settings {
+    Detector detector=Detector::Arc;
+    double scanRadius=2.1,coneAngle=55.,coneCos=0.,countRatio=.8;
+    int diskRun=3,referenceCount=0;
     double end=0,dtMax=0,cfl=0,visc=0,accel=0,growth=0,nu=0;
     double strong=.95,weak=.85,bias=2,ratio=.25,lambda=0,cap=0;
     double width=0,height=0,depth=0,omega=0,amplitude=0,inlet=0,outlet=0,period=0;
     int run=3,retries=4,flush=10,stride=1;
     double filter=.1,confirmRadius=1.25,repulsion=.25;
     bool confirm=false,regular=false,tensor=false,unilateral=false,protectWall=false;
-    bool continuousWall=false,clearanceShift=false;
+    bool clearanceShift=false;
     double tensorGain=.02,shiftTime=0;
     Remap remap=Remap::Taylor;
     bool freezeSurface=false,shiftAudit=false;
@@ -51,6 +55,14 @@ struct Settings {
     bool rough=false;
     bool dynamic=false,shift=false,slip=false,channel=false,openTank=false;
 };
+inline const char* surface_name(const Settings& z){
+    if(z.detector==Detector::Count)return "count";
+    if(z.detector==Detector::Cone)return "cone";
+    if(z.detector==Detector::Sector)return "sector";
+    if(z.detector==Detector::Disk)return "disk";
+    return z.confirm?"verified":"legacy";
+}
+void configure_surface(Settings&,const std::string&,double);
 struct Case {
     std::string name, json;
     double h=0,rho=0,dt=0,gx=0,gy=0,scale=1,support=3.1,expanded=3.8;

@@ -8,6 +8,22 @@
 namespace ls {
 using J=nlohmann::json;
 static void require(bool b,const std::string& s) { if(!b) throw Error(2,s); }
+void configure_surface(Settings& z,const std::string& mode,double support){
+    require(mode=="legacy"||mode=="verified"||mode=="count"||mode=="cone"||mode=="sector"||mode=="disk","unknown surface mode");
+    z.detector=mode=="count"?Detector::Count:mode=="cone"?Detector::Cone:
+               mode=="sector"?Detector::Sector:mode=="disk"?Detector::Disk:Detector::Arc;
+    z.confirm=mode=="verified";
+    if(z.detector==Detector::Arc)return;
+    require(z.scanRadius>1 && z.scanRadius<=support,"surface range must be in (1, neighbor support]");
+    require(z.coneAngle>0 && z.coneAngle<=90,"invalid cone half-angle");
+    require(z.countRatio>0 && z.countRatio<=1,"invalid count ratio");
+    require(z.diskRun>0 && z.diskRun<=32,"invalid disk run");
+    z.coneCos=std::cos(z.coneAngle*3.14159265358979323846/180.);
+    z.referenceCount=0;
+    int n=int(std::ceil(z.scanRadius));
+    for(int a=-n;a<=n;++a)for(int b=-n;b<=n;++b)
+        if((a||b)&&a*a+b*b<z.scanRadius*z.scanRadius)++z.referenceCount;
+}
 static J read_json(const std::string& path) {
     std::ifstream f(path);
     require(bool(f),"cannot open "+path);
@@ -53,7 +69,7 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     const auto& time=j.at("time");
     const auto& ppe=j.at("ppe");
     fields(sp,{"support_over_dp","retry_support_over_dp","arc_bins","arc_run",
-               "arc_radii_over_dp","bias_warning","lap_ratio_warning","surface_mode","confirm_radius_over_dp","impact_limiter"});
+               "arc_radii_over_dp","bias_warning","lap_ratio_warning","surface_mode","scan_radius_over_dp","cone_half_angle_deg","count_ratio","disk_run","confirm_radius_over_dp","impact_limiter"});
     fields(time,{"cfl","viscous_factor","acceleration_factor","max_growth","max_retries"});
     fields(ppe,{"rtol","atol_scaled_rms","max_iterations","recompute_every"});
     fields(j.at("shift"),{"mode","lambda","limit_over_dp","repulsion","wall","tensor_gain"});
@@ -183,8 +199,14 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     require(radii.size()==2 && radii[0]>radii[1] && radii[1]>0 && 2*radii[0]<=c.support,"invalid ARC radii");
     z.strong=radii[0]; z.weak=radii[1];
     auto method=sp.value("surface_mode",std::string("legacy"));
-    require(method=="legacy"||method=="verified","unknown surface mode");
-    z.confirm=method=="verified";
+    if(sp.contains("scan_radius_over_dp"))z.scanRadius=number(sp,"scan_radius_over_dp");
+    if(sp.contains("cone_half_angle_deg"))z.coneAngle=number(sp,"cone_half_angle_deg");
+    if(sp.contains("count_ratio"))z.countRatio=number(sp,"count_ratio");
+    if(sp.contains("disk_run")){
+        require(sp.at("disk_run").is_number_integer()&&number(sp,"disk_run")<=32,"invalid disk run");
+        z.diskRun=sp.at("disk_run");
+    }
+    configure_surface(z,method,c.expanded);
     if(sp.contains("confirm_radius_over_dp"))z.confirmRadius=number(sp,"confirm_radius_over_dp");
     z.bias=number(sp,"bias_warning"); z.ratio=number(sp,"lap_ratio_warning");
     const auto& shift=j.at("shift");
