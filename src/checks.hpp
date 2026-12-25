@@ -321,9 +321,26 @@ inline void test_surface(){
     top.off=fewer.p;top.idx=edge.p;
     auto fail=flags.p;
     auto dirs=directions();
-    for(auto name:{"count","cone","disk","sector"}){
+    each(1,LS_FOR(int i){
+        LightScreen screen{};
+        screen.cover(30,329); // One 60-degree gap spanning zero
+        auto a=screen.evaluate(360,15.,60.);
+        auto b=screen.evaluate(360,15.,55.);
+        LightScreen many{};
+        many.cover(0,99);many.cover(115,169);many.cover(220,345);
+        auto c=many.evaluate(360,15.,60.); // 15 + 50 count, 14 discarded
+        LightScreen tight{};
+        tight.add(0.,.2,.2,.5,360);
+        auto d=tight.evaluate(360,15.,60.);
+        fail[i]=a.surface||a.open!=60||!b.surface||fabs(b.nx-1)>1.e-12||
+                !c.surface||c.open!=65||c.nx!=0||c.ny!=0||d.open!=180;
+    });
+    check_status(flags,"light screen");
+    for(auto name:{"count","cone","disk","sector","shibata"}){
         Settings z{};
         z.scanRadius=1.3;z.coneAngle=55.;z.countRatio=.9;z.diskRun=2;
+        // Four cardinal half-radius neighbors leave 4 x 30 degree openings.
+        z.lightAngle=120.;
         configure_surface(z,name,3.8);
         each(1,LS_FOR(int i){
             auto fluid=scan_surface(all,i,z,dirs);

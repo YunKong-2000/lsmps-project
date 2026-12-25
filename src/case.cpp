@@ -9,8 +9,8 @@ namespace ls {
 using J=nlohmann::json;
 static void require(bool b,const std::string& s) { if(!b) throw Error(2,s); }
 void configure_surface(Settings& z,const std::string& mode,double support){
-    require(mode=="legacy"||mode=="verified"||mode=="count"||mode=="cone"||mode=="sector"||mode=="disk","unknown surface mode");
-    z.detector=mode=="count"?Detector::Count:mode=="cone"?Detector::Cone:
+    require(mode=="legacy"||mode=="verified"||mode=="count"||mode=="cone"||mode=="sector"||mode=="disk"||mode=="shibata","unknown surface mode");
+    z.detector=mode=="shibata"?Detector::Shibata:mode=="count"?Detector::Count:mode=="cone"?Detector::Cone:
                mode=="sector"?Detector::Sector:mode=="disk"?Detector::Disk:Detector::Arc;
     z.confirm=mode=="verified";
     if(z.detector==Detector::Arc)return;
@@ -18,6 +18,11 @@ void configure_surface(Settings& z,const std::string& mode,double support){
     require(z.coneAngle>0 && z.coneAngle<=90,"invalid cone half-angle");
     require(z.countRatio>0 && z.countRatio<=1,"invalid count ratio");
     require(z.diskRun>0 && z.diskRun<=32,"invalid disk run");
+    if(z.detector==Detector::Shibata){
+        require(z.lightBins>=8&&z.lightBins<=360,"light bins must be 8..360");
+        require(z.lightRadius>0&&z.lightRadius<z.scanRadius,"invalid light radius");
+        require(z.lightGap>0&&z.lightGap<=360&&z.lightAngle>0&&z.lightAngle<360,"invalid light angle");
+    }
     z.coneCos=std::cos(z.coneAngle*3.14159265358979323846/180.);
     z.referenceCount=0;
     int n=int(std::ceil(z.scanRadius));
@@ -69,7 +74,7 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     const auto& time=j.at("time");
     const auto& ppe=j.at("ppe");
     fields(sp,{"support_over_dp","retry_support_over_dp","arc_bins","arc_run",
-               "arc_radii_over_dp","bias_warning","lap_ratio_warning","surface_mode","scan_radius_over_dp","cone_half_angle_deg","count_ratio","disk_run","confirm_radius_over_dp","impact_limiter"});
+               "arc_radii_over_dp","bias_warning","lap_ratio_warning","surface_mode","scan_radius_over_dp","cone_half_angle_deg","count_ratio","disk_run","light_bins","light_radius_over_dp","light_gap_deg","light_angle_deg","confirm_radius_over_dp","impact_limiter"});
     fields(time,{"cfl","viscous_factor","acceleration_factor","max_growth","max_retries"});
     fields(ppe,{"rtol","atol_scaled_rms","max_iterations","recompute_every"});
     fields(j.at("shift"),{"mode","lambda","limit_over_dp","repulsion","wall","tensor_gain"});
@@ -206,6 +211,13 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
         require(sp.at("disk_run").is_number_integer()&&number(sp,"disk_run")<=32,"invalid disk run");
         z.diskRun=sp.at("disk_run");
     }
+    if(sp.contains("light_bins")){
+        require(sp.at("light_bins").is_number_integer()&&number(sp,"light_bins")<=360,"invalid light bins");
+        z.lightBins=sp.at("light_bins");
+    }
+    if(sp.contains("light_radius_over_dp"))z.lightRadius=number(sp,"light_radius_over_dp");
+    if(sp.contains("light_gap_deg"))z.lightGap=number(sp,"light_gap_deg");
+    if(sp.contains("light_angle_deg"))z.lightAngle=number(sp,"light_angle_deg");
     configure_surface(z,method,c.expanded);
     if(sp.contains("confirm_radius_over_dp"))z.confirmRadius=number(sp,"confirm_radius_over_dp");
     z.bias=number(sp,"bias_warning"); z.ratio=number(sp,"lap_ratio_warning");

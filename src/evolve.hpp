@@ -148,10 +148,15 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(args.scanRadius)z.scanRadius=args.scanRadius;
     if(args.coneAngle)z.coneAngle=args.coneAngle;
     if(args.countRatio)z.countRatio=args.countRatio;
+    if(args.lightBins)z.lightBins=args.lightBins;
+    if(args.lightRadius)z.lightRadius=args.lightRadius;
+    if(args.lightGap)z.lightGap=args.lightGap;
+    if(args.lightAngle)z.lightAngle=args.lightAngle;
     if(args.diskRun)z.diskRun=args.diskRun;
     configure_surface(z,args.surface.empty()?surface_name(z):args.surface,c.expanded);
     if((args.scanRadius&&z.detector==Detector::Arc)||(args.coneAngle&&z.detector!=Detector::Cone&&z.detector!=Detector::Sector)||
        (args.countRatio&&z.detector!=Detector::Count)||(args.diskRun&&z.detector!=Detector::Disk)||
+       ((args.lightRadius||args.lightBins||args.lightGap||args.lightAngle)&&z.detector!=Detector::Shibata)||
        (z.channel&&z.detector!=Detector::Arc))throw Error(2,"incompatible surface settings");
     if(!args.shift.empty()){
         z.shift=args.shift!="off";z.tensor=args.shift=="tensor";z.regular=z.tensor||args.shift=="regular";
@@ -204,6 +209,12 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
             active["spatial"]["cone_half_angle_deg"]=z.coneAngle;
             active["spatial"]["disk_run"]=z.diskRun;
             active["spatial"]["count_ratio"]=z.countRatio;
+        }
+        if(z.detector==Detector::Shibata){
+            active["spatial"]["light_bins"]=z.lightBins;
+            active["spatial"]["light_radius_over_dp"]=z.lightRadius;
+            active["spatial"]["light_gap_deg"]=z.lightGap;
+            active["spatial"]["light_angle_deg"]=z.lightAngle;
         }
         active["spatial"]["confirm_radius_over_dp"]=z.confirmRadius;
         active["output"]["field_period_s"]=z.period;

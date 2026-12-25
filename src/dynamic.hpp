@@ -59,7 +59,65 @@ struct SurfaceTest {
     double nx=0,ny=0;
     unsigned open=0;
 };
+// Shibata et al. (2015), section 3.4.1. Bin k samples the midpoint
+// (k+1/2)*360/N. The 12 words are private to a thread, never a grid.
+struct LightScreen {
+    unsigned shadow[12]{};
+    LS_HD void cover(int lo,int hi){
+        while(lo<=hi){
+            int w=lo/32, last=hi<32*w+31?hi:32*w+31;
+            shadow[w]|=(~0u<<(lo%32)) & (~0u>>(31-last%32));
+            lo=last+1;
+        }
+    }
+    LS_HD void add(double x,double y,double d,double radius,int n){
+        constexpr double tau=6.2831853071795864769;
+        double center=atan2(y,x)*n/tau;
+        if(center<0)center+=n;
+        // At/inside the occluder radius continue with the limiting half-plane.
+        double half=asin(fmin(1.,radius/d))*n/tau;
+        int lo=int(ceil(center-half-.5-1.e-10));
+        int hi=int(floor(center+half-.5+1.e-10));
+        if(lo<0){cover(lo+n,n-1);lo=0;}
+        if(hi>=n){cover(0,hi-n);hi=n-1;}
+        cover(lo,hi);
+    }
+    LS_HD SurfaceTest evaluate(int n,double gap,double angle) const {
+        // Traverse cyclically from a dark bin so a run crossing 0 counts once.
+        int first=0;
+        while(first<n && !(shadow[first/32]&(1u<<(first%32))))++first;
+        if(first==n)return {true,0.,0.,unsigned(n)};
+        int run=0,count=0,arcs=0;
+        double mid=0;
+        for(int step=1;step<=n;++step){
+            int k=first+step;
+            if(k>=n)k-=n;
+            if(!(shadow[k/32]&(1u<<(k%32)))){++run;continue;}
+            if(run && 360*run>=gap*n){
+                ++arcs;count+=run;mid=k-.5*run;
+            }
+            run=0;
+        }
+        bool surface=360*count>angle*n;
+        // Same single-open-arc normal convention as the other angular tests.
+        if(!surface||arcs!=1)return {surface,0.,0.,unsigned(count)};
+        double a=mid*6.2831853071795864769/n;
+        return {true,cos(a),sin(a),unsigned(count)};
+    }
+};
+LS_HD inline SurfaceTest light_surface(Stencil st,int i,const Settings& z){
+    LightScreen screen{};
+    const double r=z.scanRadius*st.h;
+    for(int k=st.off[i];k<st.off[i+1];++k){
+        int j=st.idx[k];if(st.detached(j))continue;
+        double x=st.q.x[j]-st.q.x[i],y=st.q.y[j]-st.q.y[i],d2=x*x+y*y;
+        if(d2<r*r && d2>1.e-20*st.h*st.h)
+            screen.add(x,y,sqrt(d2),z.lightRadius*st.h,z.lightBins);
+    }
+    return screen.evaluate(z.lightBins,z.lightGap,z.lightAngle);
+}
 LS_HD inline SurfaceTest scan_surface(Stencil st,int i,const Settings& z,const Directions& dirs){
+    if(z.detector==Detector::Shibata)return light_surface(st,i,z);
     const auto q=st.q;
     const double r=z.scanRadius*st.h;
     int count=0;

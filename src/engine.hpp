@@ -434,6 +434,10 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     out.surface=surface.host();
     out.normalFlux=flux.host();
     out.bias=bias.host();out.ratio=ratio.host();out.arcs=open.host();out.risk=danger.host();
+    if(z.detector==Detector::Shibata){
+        out.litBins.swap(out.arcs);
+        out.arcs.assign(n,0);
+    }
     out.risks=std::accumulate(out.risk.begin(),out.risk.end(),0);
     out.order=fallback.host();out.guard=predictedClip.host();out.provisional=provisional.host();
     for(int v:out.order)if(v)++out.lowOrder;

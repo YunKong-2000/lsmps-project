@@ -48,7 +48,7 @@ function(register_tests target)
              --steps 100 --splash --shift tensor --wall-shift clearance --check)
     add_test(NAME ${target}.wall_static COMMAND ${target} --case hydrostatic --dp .03125 --dt-max .005
              --steps 40 --projection compatible --shift tensor --wall-shift clearance --check)
-    foreach(detector count cone sector disk)
+    foreach(detector count cone sector disk shibata)
       add_test(NAME ${target}.surface.${detector} COMMAND ${target} --case dam_break --dp .0125
                --steps 15 --dt-max .0005 --splash --surface ${detector} --surface-range 1.8 --check)
     endforeach()

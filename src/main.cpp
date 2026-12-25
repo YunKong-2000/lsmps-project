@@ -27,7 +27,8 @@ struct Args {
     std::string shift,shiftWall,surface,traceIds,traceSteps;
     bool cornerAudit=false;
     double scanRadius=0,coneAngle=0,countRatio=0;
-    int diskRun=0;
+    double lightRadius=0,lightGap=0,lightAngle=0;
+    int diskRun=0,lightBins=0;
     double tensorGain=-1,shiftTime=0;
     std::string remap="taylor";
     bool freezeSurface=false,shiftAudit=false;
@@ -101,6 +102,14 @@ Args parse(int argc,char** argv){
         }else if(flag=="--surface-range"){args.scanRadius=positive();args.dynamic=true;
         }else if(flag=="--cone-angle"){args.coneAngle=positive();args.dynamic=true;
         }else if(flag=="--count-ratio"){args.countRatio=positive();args.dynamic=true;
+        }else if(flag=="--light-radius"){args.lightRadius=positive();args.dynamic=true;
+        }else if(flag=="--light-gap"){args.lightGap=positive();args.dynamic=true;
+        }else if(flag=="--light-angle"){args.lightAngle=positive();args.dynamic=true;
+        }else if(flag=="--light-bins"){
+            double v=positive();
+            if(v!=std::floor(v)||v>360)throw Error(2,"invalid light bins");
+            args.lightBins=int(v);
+            args.dynamic=true;
         }else if(flag=="--disk-run"){
             double v=positive();
             if(v!=std::floor(v)||v>32)throw Error(2,"invalid disk run");

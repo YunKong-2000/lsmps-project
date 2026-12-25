@@ -29,10 +29,12 @@ struct Control {
     int limit=1500,recheck=25;
 };
 enum class Remap { Taylor, None, Momentum, Kinetic, Mechanical };
-enum class Detector { Arc, Count, Cone, Disk, Sector };
+enum class Detector { Arc, Count, Cone, Disk, Sector, Shibata };
 struct Settings {
     Detector detector=Detector::Arc;
     double scanRadius=2.1,coneAngle=55.,coneCos=0.,countRatio=.8;
+    double lightRadius=.5,lightGap=15.,lightAngle=60.;
+    int lightBins=360;
     int diskRun=3,referenceCount=0;
     double end=0,dtMax=0,cfl=0,visc=0,accel=0,growth=0,nu=0;
     double strong=.95,weak=.85,bias=2,ratio=.25,lambda=0,cap=0;
@@ -59,6 +61,7 @@ inline const char* surface_name(const Settings& z){
     if(z.detector==Detector::Count)return "count";
     if(z.detector==Detector::Cone)return "cone";
     if(z.detector==Detector::Sector)return "sector";
+    if(z.detector==Detector::Shibata)return "shibata";
     if(z.detector==Detector::Disk)return "disk";
     return z.confirm?"verified":"legacy";
 }
@@ -111,7 +114,7 @@ struct Result {
     Vec localDU,localDV,ddcScale,smoothDU,smoothDV;
     Ind surface,risk,order,guard,provisional;
     Vec bias,ratio,normalFlux;
-    std::vector<unsigned> arcs;
+    std::vector<unsigned> arcs,litBins;
 };
 struct Device {
     std::string name,uuid,arch,backend;
