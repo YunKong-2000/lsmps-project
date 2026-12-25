@@ -52,6 +52,8 @@ exe=build/mac/lsmps_reference
 
 ## 溃坝诊断
 
+`--pressure-capture-from T` 从指定的正时间起保存每个接受步的全场预测与校正状态至 pressure_steps.bin，仅用于有输出目录且指定 `--shift-audit` 的溃坝。按[压力诊断指南](PRESSURE_REPLAY.md)设置固定的 P+A 研究组和重放工具。使用 `--fields` 回传该文件，5 mm 记录约 1.36 GB。
+
 使用 `--impact-audit` 为每个接受步保存角区预测粒子的 corner.csv。需要输出目录。该参数只记录数据，旧版区域复核与补湿壁开关已退役。旧数据分析及逐步 ParaView 导出见[历史实验](CORNER.md)。
 
 详细命令、重放和结果见[投影试验](PROJECTION.md)。[原始追踪](IMPACT.md)中的旧版参数仅用于历史复现。

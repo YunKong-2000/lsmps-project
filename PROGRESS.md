@@ -1,6 +1,14 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-25。当前多步求解器版本 `9488005`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-25。当前压力采集版本 `0c24f04`，移位基准 `9488005`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第十三轮　固定 P+A，追踪撞击与上冲压力跳变
+
+[完整报告](PRESSURE_REPLAY.md) · [基准](verification/capture_pa.sh) · [冻结对照](verification/pressure_batch.py) · [两步对照](verification/pressure_follow.py) · [事件时序](verification/pressure_show.py)
+
+- 5 mm A100 和 12.5 mm CPU 轨迹与原 P+A 测点文件逐字节相同。主试验 995 帧冻结重放最大压力误差 0.000294 Pa。55 组步号与 ID 组合在同一 A100 上两步基准重放的全场压力误差为零。
+- 上升期 P1 平均绝对跳变对自由面标签的敏感性最强，沿用旧标签减小 60.8%。上冲层对壁面数据更敏感，沿用上一步湿壁集合和法向速度减小 48.4%。短时撤去移位速度修正影响较小。L 与 DG 失配明显，追加一次 L 校正放大压力跳变。干预只在重放工具内执行。
+- 本地结果见 `results/pressure/fine_full`、`results/pressure/coarse_full` 和 `results/series/0c24f04`。主机 CTest 37/37，单步矩阵、轨迹回退及撞击回归通过，ParaView 验证了 5 个关键粒子的 75 帧时序。
 
 ## 第十二轮　径向压缩、条件滑移、自适应限幅和独立体积修正
 
