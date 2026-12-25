@@ -25,7 +25,9 @@ struct Args {
     int steps=0;
     bool dynamic=false,mms=false;
     std::string shift,shiftWall,surface,traceIds,traceSteps;
-    double tensorGain=-1;
+    double tensorGain=-1,shiftTime=0;
+    std::string remap="taylor";
+    bool freezeSurface=false,shiftAudit=false;
 };
 Args parse(int argc,char** argv){
     Args args;
@@ -97,6 +99,14 @@ Args parse(int argc,char** argv){
         }else if(flag=="--wall-shift"){
             args.shiftWall=value();args.dynamic=true;
             if(args.shiftWall!="locked"&&args.shiftWall!="unilateral"&&args.shiftWall!="guarded")throw Error(2,"invalid shift wall");
+        }else if(flag=="--remap"){
+            args.remap=value();args.dynamic=true;
+        }else if(flag=="--shift-time"){
+            args.shiftTime=positive();args.dynamic=true;
+        }else if(flag=="--freeze-surface-shift"){
+            args.freezeSurface=true;args.dynamic=true;
+        }else if(flag=="--shift-audit"){
+            args.shiftAudit=true;args.dynamic=true;
         }else if(flag=="--tensor-gain"){
             auto s=value();size_t pos;
             args.tensorGain=std::stod(s,&pos);args.dynamic=true;

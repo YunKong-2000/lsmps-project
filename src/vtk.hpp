@@ -29,7 +29,7 @@ void point_file(const fs::path& path,const Vec& x,const Vec& y,const char* activ
         o<<"</Verts></Piece></PolyData></VTKFile>\n";
     });
 }
-void write_vtp(const fs::path& path,const Case& c,const Result* r){
+void write_vtp(const fs::path& path,const Case& c,const Result* r,const Result* prior=nullptr){
     const auto& f=c.cloud;
     point_file(path,r?r->x:f.x,r?r->y:f.y,"Scalars=\"speed\" Vectors=\"velocity\"",[&](auto array,auto& o){
         const Vec& u=r?r->u:f.u;
@@ -37,6 +37,10 @@ void write_vtp(const fs::path& path,const Case& c,const Result* r){
         array("UInt64","id",f.id);array("Int32","surface",f.surface);
         array("Int32","splash_size",f.splash.empty()?Ind(f.x.size(),0):f.splash);
         array("Float64","area",f.area);array("Float64","u",u);array("Float64","v",v);
+        if(prior&&!prior->beforeX.empty()){
+            array("Float64","pre_shift_x",prior->beforeX);array("Float64","pre_shift_y",prior->beforeY);
+            array("Float64","pre_shift_u",prior->beforeU);array("Float64","pre_shift_v",prior->beforeV);
+        }
         Vec speed(u.size());
         o<<"<DataArray type=\"Float64\" Name=\"velocity\" NumberOfComponents=\"3\" format=\"ascii\">\n";
         for(size_t i=0;i<u.size();++i){

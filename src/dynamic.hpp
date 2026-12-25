@@ -1,6 +1,7 @@
 #pragma once
 #include "fit.hpp"
 #include "tensor_shift.hpp"
+#include "remap.hpp"
 
 namespace ls {
 // Discretize the two probe circles with the same 32 directions. Wall
@@ -309,6 +310,8 @@ inline void regularize(Stencil st,double* u,double* v,Settings z){
 void redistribute(const Case& c,Result& r){
     Settings z=c.cfg;
     if(!z.shift||!z.lambda)return;
+    double fraction=z.shiftTime>0?std::min(1.,c.dt/z.shiftTime):1.;
+    r.shiftScale=fraction;
     double h=c.h;
     Geometry g(c,r.x,r.y);
     auto st=g.stencil;
@@ -354,7 +357,7 @@ void redistribute(const Case& c,Result& r){
         if(stop)stop[i]=0;
         double x=q.x[i],y=q.y[i];
         if(z.channel && (x<st.base*h||z.width-x<st.base*h))return;
-        if(fs[i] && ex[i]==0 && ey[i]==0)return;
+        if(fs[i]&&(z.freezeSurface||(ex[i]==0&&ey[i]==0)))return;
         double cutoff=st.base;
         if(!fs[i])for(int k=st.off[i];k<st.off[i+1];++k){
             int j=st.idx[k];
@@ -393,6 +396,7 @@ void redistribute(const Case& c,Result& r){
         project_wall_shift(ax,ay,x,y,wx,wy,z);
         double f=z.cap*h/fmax(z.cap*h,hypot(ax,ay));
         ax*=f;ay*=f;
+        if(z.shiftTime>0){ax*=fraction;ay*=fraction;}
         if(clearance(z,x+ax,y+ay)<.05*h)return;
         if(witness&&!retains_coverage(st,i,witness,ax,ay)){stop[i]=1;return;}
         double a[5],b[5];
@@ -418,6 +422,16 @@ void redistribute(const Case& c,Result& r){
         xx[i]=q.x[i]+(allow?sx[i]:0);yy[i]=q.y[i]+(allow?sy[i]:0);
         uu[i]=u[i]+(allow?au[i]:0);vv[i]=v[i]+(allow?av[i]:0);
     });
+    if(z.remap!=Remap::Taylor){
+        D area(c.cloud.area);
+        if(!remap_velocity({n,q.x,q.y,u,v,area.p,xx,yy,uu,vv},z.remap,c.gx,c.gy)){
+            r.shiftRejected=true;
+            if(z.shiftAudit){
+                r.beforeX=r.x;r.beforeY=r.y;r.beforeU=r.u;r.beforeV=r.v;
+            }
+            return;
+        }
+    }
     auto newX=X.host(),newY=Y.host(),newU=U.host(),newV=V.host();
     if(chosen)for(int site:selectedSites.host())r.tensorSites+=site;
     if(stop)for(int v:blocked.host())r.coverageStops+=v;
@@ -428,11 +442,18 @@ void redistribute(const Case& c,Result& r){
            ((z.openTank||z.channel)&&y<h&&newY[i]>y)||
            (z.channel&&z.height-y<h&&newY[i]<y))++r.wallDepartures;
         double mass=c.rho*c.cloud.area[i];
+        r.shiftPath+=std::hypot(newX[i]-x,newY[i]-y)/n;
+        r.shiftPotential-=mass*(c.gx*(newX[i]-x)+c.gy*(newY[i]-y));
+        r.shiftL+=mass*(newX[i]*newV[i]-newY[i]*newU[i]-x*r.v[i]+y*r.u[i]);
         r.shiftMax=std::max(r.shiftMax,std::hypot(newX[i]-r.x[i],newY[i]-r.y[i]));
         mx+=mass*(newU[i]-r.u[i]);my+=mass*(newV[i]-r.v[i]);
         r.shiftEnergy+=.5*mass*(newU[i]*newU[i]+newV[i]*newV[i]-r.u[i]*r.u[i]-r.v[i]*r.v[i]);
     }
+    r.shiftPx=mx;r.shiftPy=my;
     r.shiftMomentum=std::hypot(mx,my);
     r.x.swap(newX);r.y.swap(newY);r.u.swap(newU);r.v.swap(newV);
+    if(z.shiftAudit){
+        r.beforeX.swap(newX);r.beforeY.swap(newY);r.beforeU.swap(newU);r.beforeV.swap(newV);
+    }
 }
 }

@@ -28,6 +28,7 @@ struct Control {
     double rtol=1e-9,atol=1e-12;
     int limit=1500,recheck=25;
 };
+enum class Remap { Taylor, None, Momentum, Kinetic, Mechanical };
 struct Settings {
     double end=0,dtMax=0,cfl=0,visc=0,accel=0,growth=0,nu=0;
     double strong=.95,weak=.85,bias=2,ratio=.25,lambda=0,cap=0;
@@ -35,7 +36,9 @@ struct Settings {
     int run=3,retries=4,flush=10,stride=1;
     double filter=.1,confirmRadius=1.25,repulsion=.25;
     bool confirm=false,regular=false,tensor=false,unilateral=false,protectWall=false;
-    double tensorGain=.02;
+    double tensorGain=.02,shiftTime=0;
+    Remap remap=Remap::Taylor;
+    bool freezeSurface=false,shiftAudit=false;
     double mode0=0,modeNow=0,modeNext=0;
     double viscosityPair=0;
     int projectionIters=0;
@@ -87,6 +90,9 @@ struct Result {
     Report report;
     int expanded=0,risks=0,lowOrder=0,contacts=0;
     int tensorSites=0,wallDepartures=0,coverageStops=0;
+    Vec beforeX,beforeY,beforeU,beforeV;
+    double shiftPx=0,shiftPy=0,shiftL=0,shiftPotential=0,shiftPath=0,shiftScale=0;
+    bool shiftRejected=false;
     double shiftMax=0,shiftEnergy=0,impulse=0,minGap=0,shiftMomentum=0;
     Ind splash,fitStatus,operators;
     Vec localDU,localDV,ddcScale,smoothDU,smoothDV;

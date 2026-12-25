@@ -245,7 +245,40 @@ inline void test_tensor_shift(){
     if(!count||count==17||released.shiftMax>z.cap+1.e-12||released.shiftEnergy!=0)
         throw Error(6,"compressed layer did not separate locally");
 }
+inline void test_remap(){
+    // Five displaced points with unequal area and one untouched point.
+    const Vec x{.1,.4,.8,1.,1.1,2.},y{.4,.2,.6,.5,.7,.4},m{1,.8,.9,1.3,.7,1.};
+    const Vec u{.6,-.7,.1,.9,1.1,.4},v{-.1,.9,.4,.1,-.2,.1};
+    Vec X=x,Y=y,A=u,B=v;
+    for(int i=0;i<5;++i){
+        X[i]+=.003;Y[i]+=.0005;
+        A[i]+=.003*i;B[i]-=.002;
+    }
+    D dx(x),dy(y),dm(m),du(u),dv(v),px(X),py(Y);
+    for(Remap mode:{Remap::Momentum,Remap::Kinetic,Remap::Mechanical}){
+        D a(A),b(B);
+        RemapData q{6,dx.p,dy.p,du.p,dv.p,dm.p,px.p,py.p,a.p,b.p};
+        if(!remap_velocity(q,mode,0,-9.81))throw Error(6,"unexpected remap refusal");
+        Vec V=b.host(),U=a.host();
+        double mx=0,my=0,L=0,K=0,W=0;
+        for(int i=0;i<6;++i){
+            mx+=m[i]*(U[i]-u[i]);my+=m[i]*(V[i]-v[i]);
+            L+=m[i]*(X[i]*V[i]-Y[i]*U[i]-x[i]*v[i]+y[i]*u[i]);
+            K+=.5*m[i]*(U[i]*U[i]+V[i]*V[i]-u[i]*u[i]-v[i]*v[i]);
+            W+=9.81*m[i]*(Y[i]-y[i]);
+        }
+        if(!(U.back()==u.back()&&V.back()==v.back()&&std::hypot(mx,my)<1.e-12&&
+             (mode==Remap::Momentum||(fabs(L)<1.e-12&&
+              fabs(K+(mode==Remap::Mechanical?W:0.))<1.e-12))))
+            throw Error(6,"velocity remap invariant");
+    }
+    D zero(Vec(6,0.)),a(A),b(B);
+    RemapData rest{6,dx.p,dy.p,zero.p,zero.p,dm.p,px.p,py.p,a.p,b.p};
+    if(remap_velocity(rest,Remap::Mechanical,0,-9.81))
+        throw Error(6,"stationary cloud cannot fund potential energy increase");
+}
 void self_test(){
+    test_remap();
     test_tensor_shift();
     test_splash();
     test_pair();
