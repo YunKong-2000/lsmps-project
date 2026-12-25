@@ -44,6 +44,38 @@ struct CornerGas {
             if(k>=0&&k<32&&(grow(open[k])&(1u<<a)))return true;
         return false;
     }
+    // Reference wet radius remains 1.15h. In the same bounded corner
+    // patch, bridge only enclosed one-sample gaps between two wetted faces.
+    // Bit order follows walls.csv restricted to the 3h corner.
+    LS_HD unsigned extend_wall(Stencil st,double width,int* wet) const {
+        auto q=st.q;
+        bool bottom=false,side=false;
+        for(int j=0;j<q.total-q.fluid;++j){
+            if(!wet[j])continue;
+            auto w=st.wall[j];
+            double x=(width-w.x)/st.h,y=w.y/st.h;
+            bottom|=w.ny<0&&x>=2&&x<5;
+            side|=w.nx>0&&y>=2&&y<5;
+        }
+        if(!(bottom&&side))return 0;
+        unsigned bits=0,bit=1;
+        for(int j=0;j<q.total-q.fluid;++j){
+            auto w=st.wall[j];
+            double x=(width-w.x)/st.h,y=w.y/st.h;
+            if(x>3||y>3)continue;
+            if(!wet[j]&&!reaches(x,y)){
+                int i=q.fluid+j;
+                for(int k=st.off[i];k<st.off[i+1];++k){
+                    int t=st.idx[k];
+                    if(t>=q.fluid||st.detached(t))continue;
+                    double a=(q.x[t]-w.x)/st.h,b=(q.y[t]-w.y)/st.h;
+                    if(a*a+b*b<1.6*1.6){wet[j]=1;bits|=bit;break;}
+                }
+            }
+            bit<<=1;
+        }
+        return bits;
+    }
     LS_HD bool enclosed(double x,double y,unsigned arc,double R,const Directions& d)const{
         if(x<0||x>3||y<0||y>3||!arc)return false;
         for(int k=0;k<32;++k)if(arc&(1u<<k))

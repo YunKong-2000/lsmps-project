@@ -170,19 +170,19 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(z.confirm && !(z.confirmRadius>z.strong && 2*z.confirmRadius<=c.expanded))
         throw Error(2,"confirmation probe outside neighbor support");
     if(args.cornerShadow&&args.cornerCorrect)throw Error(2,"choose shadow or live corner check");
-    if(args.cornerAudit||args.cornerCorrect){
+    if(args.cornerAudit||args.cornerCorrect||args.cornerSupport){
         if(!dam||!z.confirm||args.cornerRadius<.5||args.cornerRadius>1.||
            z.width<8*c.h||z.height<8*c.h)throw Error(2,"corner study requires verified dam_break and radius in [0.5,1]");
         if(args.cornerAudit&&path.empty())throw Error(2,"impact audit requires output");
         z.cornerRadius=args.cornerRadius;
-        z.correctCorner=args.cornerCorrect;
+        z.correctCorner=args.cornerCorrect;z.cornerSupport=args.cornerSupport;
     }else if(args.cornerRadius!=.75)throw Error(2,"corner radius requires corner study");
     if(args.end>0)z.end=args.end;
     if(args.period>=0)z.period=args.period;
     if(args.dump)throw Error(2,"--dump-ppe is for a fixed single projection");
     if(!path.empty()){
         save(path/"stabilization.json",[&](auto& o){
-            o<<J{{"corner_radius",z.cornerRadius},{"corner_check",z.correctCorner},{"corner_shadow",args.cornerShadow},
+            o<<J{{"corner_radius",z.cornerRadius},{"corner_check",z.correctCorner},{"corner_shadow",args.cornerShadow},{"corner_support",z.cornerSupport},
                  {"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},
                  {"shift_audit",z.shiftAudit},{"filter",z.filter},{"pair_viscosity",z.viscosityPair},
                  {"volume_gain",0},{"reentry",0},{"splash_enabled",z.splash},{"rank_repair",z.rankRepair},
@@ -232,7 +232,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(args.cornerAudit){
         corner.exceptions(std::ios::badbit|std::ios::failbit);
         corner.open(path/"corner.csv");
-        corner<<std::setprecision(17)<<"step,t,id,dx_h,y_h,fs,old_fs,splash,enclosed,arc,mode,fit,p,div_star,div_pressure,div_after,u_star,v_star,guard\n";
+        corner<<std::setprecision(17)<<"step,t,id,dx_h,y_h,fs,old_fs,splash,enclosed,arc,mode,fit,p,div_star,div_pressure,div_after,u_star,v_star,guard,added_wall_bits\n";
     }
     if(args.cornerShadow){
         for(auto* o:{&shadow,&shadowSteps}){o->exceptions(std::ios::badbit|std::ios::failbit);*o<<std::setprecision(17);}
@@ -335,7 +335,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                 corner<<accepted+1<<','<<time+dt<<','<<f.id[i]<<','<<dx<<','<<dy<<','<<r.surface[i]
                       <<','<<f.surface[i]<<','<<r.splash[i]<<','<<r.enclosed[i]<<','<<r.arcs[i]
                       <<','<<r.order[i]<<','<<r.fitStatus[i]<<','<<r.pressure[i]<<','<<r.div[i]
-                      <<','<<r.divPressure[i]<<','<<r.divAfter[i]<<','<<r.up[i]<<','<<r.vp[i]<<','<<r.guard[i]<<'\n';
+                      <<','<<r.divPressure[i]<<','<<r.divAfter[i]<<','<<r.up[i]<<','<<r.vp[i]<<','<<r.guard[i]<<','<<r.addedWallBits<<'\n';
             }
             if(args.cornerShadow&&changed){
                 Case alt=c;alt.cfg.correctCorner=true;alt.cfg.trace=false;

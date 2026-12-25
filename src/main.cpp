@@ -26,7 +26,7 @@ struct Args {
     bool dynamic=false,mms=false;
     std::string shift,shiftWall,surface,traceIds,traceSteps;
     double cornerRadius=.75;
-    bool cornerAudit=false,cornerShadow=false,cornerCorrect=false;
+    bool cornerAudit=false,cornerShadow=false,cornerCorrect=false,cornerSupport=false;
     double tensorGain=-1,shiftTime=0;
     std::string remap="taylor";
     bool freezeSurface=false,shiftAudit=false;
@@ -68,6 +68,7 @@ Args parse(int argc,char** argv){
         else if(flag=="--surface-smooth"){args.smooth=true;args.dynamic=true;}
         else if(flag=="--impact-audit"){args.cornerAudit=true;args.dynamic=true;}
         else if(flag=="--corner-shadow"){args.cornerShadow=args.cornerAudit=true;args.dynamic=true;}
+        else if(flag=="--corner-support"){args.cornerSupport=true;args.dynamic=true;}
         else if(flag=="--corner-check"){args.cornerCorrect=true;args.dynamic=true;}
         else if(flag=="--corner-radius"){args.cornerRadius=positive();args.dynamic=true;}
         else if(flag=="--splash"){args.splash=true;args.dynamic=true;}

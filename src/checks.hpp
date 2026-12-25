@@ -298,6 +298,22 @@ inline void test_corner(){
         f[0]=!enclosed||open||outer||!gas.reaches(.25,.25);
     });
     if(flags.at(0))throw Error(6,"corner connectivity regression");
+    Buffer<Wall> walls(std::vector<Wall>{{7.5,0,0,-1,1,0},{5.5,0,0,-1,1,0},{8,2.5,1,0,1,1}});
+    D xs(Vec{7.5,7.5,5.5,8}),ys(Vec{1.25,0,0,2.5});
+    I ptr(Ind{0,0,1,1,1}),idx(Ind{0}),wet(Ind{0,1,1});
+    Stencil w{{1,4,xs.p,ys.p,nullptr,0},walls.p,ptr.p,idx.p,1,3.1,3.8};
+    auto m=wet.p;
+    each(1,LS_FOR(int){
+        CornerGas gas{};
+        for(auto& line:gas.open)line=~0u;
+        if(gas.extend_wall(w,8,m)!=0)f[0]=2;
+        for(auto& line:gas.open)line=0;
+        m[1]=0;
+        if(gas.extend_wall(w,8,m)!=0)f[0]=3;
+        m[1]=1;
+        if(gas.extend_wall(w,8,m)!=1||!m[0])f[0]=4;
+    });
+    check_status(flags,"corner wall support");
 }
 void self_test(){
     test_corner();
