@@ -1,6 +1,8 @@
 # 从整面固壁的离散与排布检查近壁空隙
 
-[原问题和逐步证据](CORNER.md) · [连续权重](src/dynamic.hpp) · [法向位移约束](src/tensor_shift.hpp) · [五组对照](verification/wall_model.py) · [矩阵复核](verification/wall_rank.py)
+> 历史试验截至 b829602。当前求解器已移除连续壁面观测倍率，旧命令仅适用于历史提交。主线脚本只读已有数据。后续工作见[自由面判据试验](SURFACE.md)。
+
+[原问题和逐步证据](CORNER.md) · [当时的离散实现](https://github.com/YunKong-2000/lsmps-project/blob/b829602/src/dynamic.hpp) · [法向位移约束](src/tensor_shift.hpp) · [五组对照](verification/wall_model.py) · [矩阵复核](verification/wall_rank.py)
 
 ## 范围
 

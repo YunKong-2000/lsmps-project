@@ -1,6 +1,6 @@
 # LSMPS 二维不可压缩自由面求解器
 
-**二维多步研究版** · [全壁面离散与排布](WALL_MODEL.md) · [角区冲击诊断](CORNER.md) · [实验基准与速度守恒](REMAP.md) · [近壁张量移位](TENSOR_SHIFT.md) · [飞溅分类和秩亏试验](SPLASH.md) · [投影失配与校正试验](PROJECTION.md) · [溃坝失稳与冲击验证](IMPACT.md) · [自由面与精度复核](VALIDATION.md) · [多步求解与验收](TRANSIENT.md) · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
+**二维多步研究版** · [等邻居自由面判据与加密试验](SURFACE.md) · [全壁面离散与排布](WALL_MODEL.md) · [角区冲击诊断](CORNER.md) · [实验基准与速度守恒](REMAP.md) · [近壁张量移位](TENSOR_SHIFT.md) · [飞溅分类和秩亏试验](SPLASH.md) · [投影失配与校正试验](PROJECTION.md) · [溃坝失稳与冲击验证](IMPACT.md) · [自由面与精度复核](VALIDATION.md) · [多步求解与验收](TRANSIENT.md) · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
 
 本版提供单张 NVIDIA GPU 上的 FP64 压力投影。支持六个多步工况，保留静水和旋转方块的已知标签单步回归路径。预条件 BiCGSTAB 调用 cuSPARSE 和 cuBLAS。AMGX 预留接口，尚未链接。首版不依赖服务器联网安装第三方头文件。
 
@@ -14,7 +14,7 @@
 
 基于上述张量方案可用 `--remap kinetic --shift-time .0005 --shift-audit` 对照移位守恒与步长依赖。默认 Taylor、按步移位。实验工况与数据来源见 [Lobovský 300 mm](verification/lobovsky/README.md)，误差与局限见[验证报告](REMAP.md)。
 
-近壁离散试验可选 `--continuous-wall` 与 `--wall-shift clearance`。前者平滑固壁样本的观测权重，后者允许间距大于半粒距的流体点向固壁回填。二者均未改变默认选项。区域性修正已移出求解器，`--impact-audit` 仅记录数据。详见[理论与五组对照](WALL_MODEL.md)。
+自由面研究新增 `--surface count|cone|sector|disk`，四种判据对壁面点与流体点采用相同几何规则。额外的壁面观测倍率已删除。溃坝仍以 verified 为基准，`--impact-audit` 只记录数据。参数扫描、静水和 A100 溃坝对照见[自由面判据报告](SURFACE.md)。
 
 ### 用 ParaView 播放
 

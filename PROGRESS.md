@@ -1,6 +1,14 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-25。当前多步求解器版本 `1ebaa60`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-25。当前多步求解器版本 `3af2fd8`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第十轮　自由面几何判据、参数敏感性和粒子加密
+
+[完整报告](SURFACE.md) · [已知标签点云](verification/surface_scan.py) · [同配置对照](verification/surface_study.py) · [出图和峰值核查](verification/surface_report.py)
+
+- 3af2fd8 移除连续壁面观测倍率。新增 count、cone、sector、disk 四个判据，壁面与流体邻居使用相同几何规则。壁面移位未改，溃坝默认仍为 verified。
+- 共扫描 432 组参数，实算 14 组静水、41 组本地溃坝和 8 组 A100 溃坝。5 mm、7200 流体粒子中五组达到 0.63 s。两组空圆参数分别出现持续角区标签和静水接触点漏判。暂不替换默认值。
+- 本地 3.125 mm、18432 流体粒子跑至 0.40 s。剔除独立飞溅后两组前沿仍超前约 105–108 mm。服务器 CTest 70/70，短测 memcheck 零错误和零泄漏。结果目录为 `results/surface` 和 `results/series/3af2fd8`。
 
 ## 第九轮　由局部改标转向全壁面离散和移位
 

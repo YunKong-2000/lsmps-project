@@ -1,4 +1,4 @@
-"""Sweep two geometric tests and a count threshold with identical wall/fluid treatment.
+"""Sweep three geometric tests and a count threshold with identical wall/fluid treatment.
 Coordinates are in units of h. Labeled patches do not use any solver labels.
 """
 import argparse
@@ -7,7 +7,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from dam_reference import read,save
 
-RADII=(1.55,1.8,2.1,2.3,2.5,2.8,3.1)
+RADII=(1.55,1.60,1.65,1.70,1.75,1.8,1.9,2.1,2.3,2.5,2.8,3.1)
 THRESHOLDS={'count':(.60,.65,.70,.75,.80,.85,.90,.95),
             'cone':(30,35,40,45,50,55,60,65,70),
             'sector':(40,42,44,46,48,50,52,54,56,58,60),
@@ -98,14 +98,15 @@ def patch(kind,seed):
 
 def samples(seedset):
     off=0
-    indices=[];coords=[];truth=[];case=[]
+    indices=[];coords=[];truth=[];case=[];contacts=[]
     for kind in ('pool','dam','wall_gap','free','circle','sheet'):
         for seed in seedset:
             x,w,actual=patch(kind,seed)
             i,dr=edges(x,w)
             indices.append(i+off);coords.append(dr);off+=len(x)
             truth.extend(actual);case.extend([kind]*len(x))
-    return np.array(truth),np.array(case),np.concatenate(indices),np.vstack(coords)
+            contacts.extend(actual&(cKDTree(w).query(x)[0]<.8) if len(w) else np.zeros(len(x),bool))
+    return np.array(truth),np.array(case),np.array(contacts),np.concatenate(indices),np.vstack(coords)
 
 
 def observed(folder):
@@ -131,22 +132,28 @@ def observed(folder):
 
 def sweep(root):
     grids=[samples(seeds) for seeds in (range(5),range(10,20))]
-    if root:
+    if root is not None:
         step,i,dr=observed(root)
     output=[]
     for r in RADII:
-        sets=[(t,k,features(len(t),m,v,r)) for t,k,m,v in grids]
+        sets=[(t,k,c,features(len(t),m,v,r)) for t,k,c,m,v in grids]
         if root:obs=features(len(step),i,dr,r)
+        ideal,wall,true=patch('dam',0)
+        exact=features(len(ideal),*edges(ideal,wall),r)
         for method,choices in THRESHOLDS.items():
             for value in choices:
-                row=dict(method=method,radius=r,threshold=value)
-                for prefix,(t,k,f) in zip(('train','test'),sets):
+                tag=labels(exact,method,value)
+                row=dict(method=method,radius=r,threshold=value,dam_contact_missed=int(sum(~tag[[23,264]])),
+                         dam_initial_fn=int(sum(true&~tag)),dam_initial_fp=int(sum(~true&tag)))
+                for prefix,(t,k,c,f) in zip(('train','test'),sets):
                     pred=labels(f,method,value)
                     fp=np.sum(pred&~t);fn=np.sum(~pred&t)
                     row.update({prefix+'_fp':fp,prefix+'_fn':fn,prefix+'_n_positive':int(t.sum()),
                                 prefix+'_n_negative':int(sum(~t)),prefix+'_fpr':fp/sum(~t),
                                 prefix+'_fnr':fn/sum(t),prefix+'_balanced_error':.5*(fp/sum(~t)+fn/sum(t))})
                     if prefix=='test':
+                        row['contact_n']=int(c.sum())
+                        row['contact_missed']=int(np.sum(c&~pred))
                         for kind in np.unique(k):
                             sel=k==kind
                             row[kind+'_error']=np.mean(t[sel]!=pred[sel])

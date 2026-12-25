@@ -1,7 +1,6 @@
-"""Matched tests of wall observation weights and normal shift constraints."""
+"""Read-only audit of historical wall-model results. Use b829602 to rerun the experiment."""
 import argparse
 import json
-import subprocess
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -20,23 +19,6 @@ CASES = {
     'both': ('clearance', True, 'tensor'),
     'simple': ('clearance', True, 'regular'),
 }
-
-
-def run(args,tag):
-    wall,weighted,mode=CASES[tag]
-    path=args.batch/tag
-    cmd=[str(args.exe.resolve()),'--case','dam_break','--dp',str(args.dp),'--dt-max',str(args.dt_max),
-         '--end',str(args.end),'--field-period','.025','--steps','12000','--splash','--filter','0',
-         '--projection','compatible','--shift-audit','--remap','kinetic','--shift-time','.0005',
-         '--impact-audit','--shift',mode,'--wall-shift',wall,'--output',str(path)]
-    if mode=='tensor':
-        cmd+=['--tensor-gain','.005']
-    if weighted:
-        cmd+=['--continuous-wall']
-    with (args.batch/(tag+'.log')).open('x') as log:
-        ret=subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT)
-    if ret.returncode and not (path/'dynamic/failure.json').exists():
-        raise RuntimeError(tag+' failed before simulation')
 
 
 def inputs(root,tag):
@@ -139,16 +121,8 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('batch',type=Path)
     p.add_argument('--output',type=Path)
-    p.add_argument('--exe',type=Path)
-    p.add_argument('--dp',type=float,default=.00625)
-    p.add_argument('--dt-max',type=float,default=.0005)
-    p.add_argument('--end',type=float,default=.63)
     p.add_argument('--cut',type=float,default=.575)
     p.add_argument('--groups',choices=CASES,nargs='+',default=list(CASES))
     args=p.parse_args()
     if args.cut<=.45 or not np.isclose(args.cut/.025,round(args.cut/.025)):p.error('choose a saved time >.45')
-    if args.exe:
-        args.batch.mkdir(exist_ok=True,parents=True)
-        if any((args.batch/name).exists() for name in args.groups):raise FileExistsError('use a new batch')
-        for tag in args.groups:run(args,tag)
     analyze(args.batch,args.output or args.batch,args.cut,args.groups)
