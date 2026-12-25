@@ -1,6 +1,8 @@
 # 干床溃坝右下角的零压标签与冲击压力
 
-[基准取数和时间定义](verification/lobovsky/README.md) · [上一轮速度修正](REMAP.md) · [连通性检查](src/corner.hpp) · [时序核查](verification/corner_diagnosis.py)
+[基准取数和时间定义](verification/lobovsky/README.md) · [上一轮速度修正](REMAP.md) · [历史连通性检查](https://github.com/YunKong-2000/lsmps-project/blob/eef6608/src/corner.hpp) · [时序核查](verification/corner_diagnosis.py)
+
+> 历史实验。本文的 --corner-* 命令需使用 eef6608 版程序。当前主线已删除区域干预，保留 --impact-audit 数据输出。原有数据和复算结果仍可读取。当前实验见[全壁面规则](WALL_MODEL.md)。
 
 ## 结论
 

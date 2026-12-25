@@ -1,10 +1,18 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-25。当前多步求解器版本 `76483fe`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-25。当前多步求解器版本 `1ebaa60`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第九轮　由局部改标转向全壁面离散和移位
+
+[实现与对照](WALL_MODEL.md) · [算例核查](verification/wall_model.py) · [缺秩复核](verification/wall_rank.py)
+
+- 801fc7d 引入 `--continuous-wall` 和 `--wall-shift clearance`。1ebaa60 删除角区连通网格、区域改标和补湿壁，仅保留只读监测。ARC、自由面零压位置和默认方案不变。
+- A100 6.25 mm 同版本对照的 P1 波动从 3.36 降到 1.03 kPa，负读数时间占比从 7.02% 降至 0，但相对实验时程误差和接触冲量上升，原方案和联合组分别在 0.660 s 和 0.664 s 越顶。改步长后收益不稳定。主机 31/31，服务器 62/62，短测 memcheck 零错误和零泄漏。
+- ID 190 的壁样本开关问题可由连续权重缓和。ID 1246 的问题是平壁法向行不独立，丢失一个流体邻居后即使保留六个壁样本仍只有秩 4。优先验证局部可辨识的导数阶次和病态放大。A100 回传在 `results/series/801fc7d` 和 `results/series/1ebaa60`。
 
 ## 第八轮　前沿速度、右下角零压跳变与湿壁观测
 
-[诊断报告](CORNER.md) · [局部气域连通性](src/corner.hpp) · [四组验收](verification/corner_diagnosis.py) · [逐步回放](verification/corner_export.py)
+[诊断报告](CORNER.md) · [历史连通性检查](https://github.com/YunKong-2000/lsmps-project/blob/eef6608/src/corner.hpp) · [四组验收](verification/corner_diagnosis.py) · [逐步回放](verification/corner_export.py)
 
 - A100 6.25 mm 原轨迹逐时刻测压与上一轮一致。跨越距闸门 1 m 时比实验早 36.5 ms。P1 起压早，窗口最大值却晚于实验典型曲线。关闭物理黏性后该前沿只再提前约 2.3 ms。
 - 0.45–0.60 s 的 P1 有 101 步负读数，99 步参与线性外推的粒子压力全非负。第 1458 步只改变 ID 92 的零压标签，P1 由 0.20 变为 23.26 kPa。
