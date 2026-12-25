@@ -1,6 +1,14 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-25。当前多步求解器版本 `db63e76`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-25。当前多步求解器版本 `9488005`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第十二轮　径向压缩、条件滑移、自适应限幅和独立体积修正
+
+[实现与结论](SHIFT_CONTROL.md) · [批次命令](verification/shift_runs.sh) · [独立求解和重放](verification/shift_oracle.py) · [逐步统计](verification/shift_compare.py)
+
+- 新增四个可分别开关的选项，全部默认关闭。12 个辅助势对照、24 个冻结状态、4 组静水、31 组本地和 4 组 A100 溃坝。主机 CTest 37/37，GPU 针对性测试 7/7，CUDA 短测 memcheck 零错误、零泄漏。
+- A100 5 mm 的 0.35–0.60 s 窗口中，预测和自适应限幅把低于 0.65h 的平均点对数从 10.34 降到 0.31，P1 波动由 1.82 升至 2.57 kPa。条件滑移进一步降低峰值，负读数占时增加。辅助势未证实能改善几何体积。
+- 本地文件见 `results/control` 与 `results/series/9488005/arc`。完整时序另有 `spacing.pvd` 自 0.35 s 起的移位诊断。
 
 ## 第十一轮　虚拟光源、失败步重放与近距粒子
 

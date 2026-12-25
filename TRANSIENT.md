@@ -29,6 +29,10 @@ exe=build/mac/lsmps_reference
 | `--tensor-gain G` | 仅用于 tensor，范围 0 至 0.2，默认 0.02。建议同时查看[小增益对照](TENSOR_SHIFT.md)，新选项仅适用于有壁且启用移位的算例 |
 | `--remap taylor`、`none`、`momentum`、`kinetic` 或 `mechanical` | 默认一阶 Taylor，另有仅移动位置、只保线动量、保线动量和角动量并匹配动能或机械能 |
 | `--shift-time T` | 以秒为单位，将限幅后的移位乘 min(1,dt/T)。省略时按步执行 |
+| `--predict-shift` | 按相对法向速度补充预测压缩量，受原有壁面与表面约束 |
+| `--adaptive-cap C` | 局部放宽移位上限，C 在基础限幅与 0.2 之间，随时间尺度缩放 |
+| `--slide-shift` | 对 0.7h 内最近非飞溅流体邻居尝试有剩余额度的切向位移 |
+| `--volume-shift V` | 强度在 (0,1] 的独立辅助泊松位移，不改物理 PPE。以上四项需启用移位且无开口，均默认关闭。见[试验报告](SHIFT_CONTROL.md) |
 | `--freeze-surface-shift` | 冻结移位阶段的自由面点，不改变压力定压点 |
 | `--shift-audit` | 在粒子场保存移位前的坐标和速度。新移位试验需启用移位且无开口，见[守恒报告](REMAP.md) |
 | `--surface legacy` 或 `--surface verified` | 使用原 ARC 或再加较宽支撑复核。方块与溃坝默认 verified |

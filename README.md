@@ -1,6 +1,6 @@
 # LSMPS 二维不可压缩自由面求解器
 
-**二维多步研究版** · [Shibata 虚拟光源与近距粒子诊断](SHIBATA.md) · [等邻居自由面判据与加密试验](SURFACE.md) · [全壁面离散与排布](WALL_MODEL.md) · [角区冲击诊断](CORNER.md) · [实验基准与速度守恒](REMAP.md) · [近壁张量移位](TENSOR_SHIFT.md) · [飞溅分类和秩亏试验](SPLASH.md) · [投影失配与校正试验](PROJECTION.md) · [溃坝失稳与冲击验证](IMPACT.md) · [自由面与精度复核](VALIDATION.md) · [多步求解与验收](TRANSIENT.md) · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
+**二维多步研究版** · [近距移位与独立体积修正](SHIFT_CONTROL.md) · [Shibata 虚拟光源与近距粒子诊断](SHIBATA.md) · [等邻居自由面判据与加密试验](SURFACE.md) · [全壁面离散与排布](WALL_MODEL.md) · [角区冲击诊断](CORNER.md) · [实验基准与速度守恒](REMAP.md) · [近壁张量移位](TENSOR_SHIFT.md) · [飞溅分类和秩亏试验](SPLASH.md) · [投影失配与校正试验](PROJECTION.md) · [溃坝失稳与冲击验证](IMPACT.md) · [自由面与精度复核](VALIDATION.md) · [多步求解与验收](TRANSIENT.md) · [开发进度与实测数据](PROGRESS.md) · [详细设计](DESIGN.md) · [远程运行](remote.md)
 
 本版提供单张 NVIDIA GPU 上的 FP64 压力投影。支持六个多步工况，保留静水和旋转方块的已知标签单步回归路径。预条件 BiCGSTAB 调用 cuSPARSE 和 cuBLAS。AMGX 预留接口，尚未链接。首版不依赖服务器联网安装第三方头文件。
 
@@ -11,6 +11,8 @@
 飞溅研究可显式加入 `--splash --rank-repair`，二者可独立运行。局部离散选项 `--coupled-gradient`、`--type-b`、`--ddc` 和 `--surface-smooth` 分别控制预测速度跳量耦合、散度基、PPE 弱约束和无散速度平滑。均默认关闭。新字段与分组对照见[实验记录](SPLASH.md)。
 
 溃坝研究可选 `--shift tensor --wall-shift guarded --tensor-gain .005`。此组合减少第一列过度压缩，未通过长期稳定性和冲击压力验收。默认仍为 regular、locked。详见[推导、独立对照与复现](TENSOR_SHIFT.md)。
+
+实验分支提供 `--predict-shift`、`--adaptive-cap .04`、`--slide-shift` 和 `--volume-shift 1`，均默认关闭。辅助势不进入物理压力方程。比较时加 `--shift-audit`，详见[分项对照](SHIFT_CONTROL.md)。
 
 基于上述张量方案可用 `--remap kinetic --shift-time .0005 --shift-audit` 对照移位守恒与步长依赖。默认 Taylor、按步移位。实验工况与数据来源见 [Lobovský 300 mm](verification/lobovsky/README.md)，误差与局限见[验证报告](REMAP.md)。
 
