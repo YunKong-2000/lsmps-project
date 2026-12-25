@@ -1,6 +1,14 @@
 # LSMPS 二维求解器开发进度
 
-更新于 2026-12-25。当前多步求解器版本 `3af2fd8`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+更新于 2026-12-25。当前多步求解器版本 `db63e76`。单步回归入口保留。[多步运行指南](TRANSIENT.md) · [验收脚本](verification/series.py) · [设计方案](DESIGN.md)
+
+## 第十一轮　虚拟光源、失败步重放与近距粒子
+
+[算法、实验和复现](SHIBATA.md) · [参数扫描](verification/light_scan.py) · [实算核查](verification/light_study.py) · [失败重放](verification/light_failure.py) · [逐步间距](verification/light_pairs.py)
+
+- 单独实现 Shibata §3.4.1。6240 组点云参数，16 组静水、30 组溃坝及 2 组密集输出复算。保持原有压力边界和移位算法，默认 ARC。
+- A100 5 mm 的四组新判据均在失去表面标签且二次压力拟合缺秩时停止。3.125 mm、18432 点的 55° 组达到 0.63 s，P1 峰值 35.39 kPa，未达到实验精度。加密 ARC 的两粒子飞溅分量在壁角几乎重合。
+- 12.5 mm、30° 下，ID 190/287 连续 24 步均达到移位限幅，仍不足以抵消推进压缩。Mac 36/36，A100 针对性测试 8/8，短测 memcheck 零错误和零泄漏。结果位于 `results/light` 和 `results/series/db63e76`。
 
 ## 第十轮　自由面几何判据、参数敏感性和粒子加密
 
