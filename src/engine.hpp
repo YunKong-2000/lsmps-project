@@ -130,7 +130,9 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         classify_splash(st,detached);
         st.splash=detached;
     }
-    if(z.dynamic){wet_samples(st,wet.p);st.wet=wet.p;}
+    D participation(z.continuousWall?nw:0);
+    st.participation=participation.p;
+    if(z.dynamic){wet_samples(st,wet.p,participation.p);st.wet=wet.p;}
     else if(nw)st.wetHeight=*std::max_element(f.y.begin(),f.y.end())+.5*h;
     if(z.dynamic) regularize(st,u,v,z);
     double pairDE=dissipate(st,u,v,z.viscosityPair,dt,std::sqrt(P/rho),rho);

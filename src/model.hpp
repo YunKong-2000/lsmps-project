@@ -36,6 +36,7 @@ struct Settings {
     int run=3,retries=4,flush=10,stride=1;
     double filter=.1,confirmRadius=1.25,repulsion=.25;
     bool confirm=false,regular=false,tensor=false,unilateral=false,protectWall=false;
+    bool continuousWall=false,clearanceShift=false;
     double cornerRadius=0;
     bool correctCorner=false,cornerSupport=false;
     double tensorGain=.02,shiftTime=0;

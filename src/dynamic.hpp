@@ -73,10 +73,27 @@ LS_HD inline int small_component(Stencil st,int i){
 inline void classify_splash(Stencil st,int* labels){
     each(st.q.fluid,LS_FOR(int i){labels[i]=small_component(st,i);});
 }
-inline void wet_samples(Stencil st,int* wet){
+// A single coefficient for every visible solid sample. The nearest
+// distance is Lipschitz for fixed eligibility. The end slopes vanish.
+LS_HD inline double participation_weight(double r){
+    double s=fmax(0.,fmin(1.,3.-2.*r));
+    return s*s*(3.-2.*s);
+}
+inline void wet_samples(Stencil st,int* wet,double* participation=nullptr){
     // Distances to the fluid are evaluated locally, including at an advancing toe.
     each(st.q.total-st.q.fluid,LS_FOR(int s){
         int i=st.q.fluid+s;
+        if(participation){
+            double best=2.25;
+            for(int k=st.off[i];k<st.off[i+1];++k){
+                int j=st.idx[k];if(j>=st.q.fluid||st.detached(j))continue;
+                double dx=(st.q.x[i]-st.q.x[j])/st.h,dy=(st.q.y[i]-st.q.y[j])/st.h;
+                best=fmin(best,dx*dx+dy*dy);
+            }
+            participation[s]=st.wall[s].kind==0?participation_weight(sqrt(best)):1.;
+            wet[s]=participation[s]>0.;
+            return;
+        }
         bool hit=st.wall[s].kind!=0;
         for(int k=st.off[i];k<st.off[i+1]&&!hit;++k){
             int j=st.idx[k];if(j>=st.q.fluid||st.detached(j))continue;
@@ -198,14 +215,16 @@ struct Geometry {
     Buffer<Wall> wall;
     Buffer<Segment> faces;
     I wet;
+    D participation;
     Points points;
     Adjacency adj;
     Stencil stencil;
     Geometry(const Case& c,const Vec& X,const Vec& Y):
         x(X.size()+c.cloud.walls.size()),y(x.n),wall(c.cloud.walls),faces(c.cloud.segments),
-        wet(wall.n),points{int(X.size()),int(x.n),x.p,y.p,faces.p,int(faces.n)},
+        wet(wall.n),participation(c.cfg.continuousWall?wall.n:0),points{int(X.size()),int(x.n),x.p,y.p,faces.p,int(faces.n)},
         adj(prepare(c,X,Y)),stencil{points,wall.p,adj.offset.p,adj.index.p,c.h,c.support,c.expanded,1e300,wet.p}{
-        wet_samples(stencil,wet.p);
+        stencil.participation=participation.p;
+        wet_samples(stencil,wet.p,participation.p);
     }
     Adjacency prepare(const Case& c,const Vec& X,const Vec& Y){
         D a(X),b(Y);
@@ -227,7 +246,7 @@ inline void add_viscosity(const Case& c,double* u,double* v){
     if(z.splash){
         classify_splash(st,spray.p);
         st.splash=spray.p;
-        wet_samples(st,g.wet.p);
+        wet_samples(st,g.wet.p,g.participation.p);
     }
     D du(st.q.fluid),dv(st.q.fluid);
     auto a=du.p,b=dv.p;
@@ -321,6 +340,7 @@ void redistribute(const Case& c,Result& r){
     I surf(n);D nx(n),ny(n);
     auto fs=surf.p;auto ex=nx.p,ey=ny.p;
     I splash(r.splash);st.splash=z.splash?splash.p:nullptr;
+    if(z.continuousWall&&z.splash)wet_samples(st,g.wet.p,g.participation.p);
     auto tagged=Buffer<int>(r.surface);auto was=tagged.p;
     each(n,LS_FOR(int i){
         if(st.detached(i)){fs[i]=1;ex[i]=ey[i]=0;return;}
@@ -393,10 +413,11 @@ void redistribute(const Case& c,Result& r){
         bool wx=z.openTank&&y<=z.height&&fmin(x,z.width-x)<h;
         bool wy=(z.openTank||z.channel)&&(y<h||(z.channel&&z.height-y<h));
         if(fs[i]&&(wx||wy))return;
-        project_wall_shift(ax,ay,x,y,wx,wy,z);
+        if(!z.clearanceShift)project_wall_shift(ax,ay,x,y,wx,wy,z);
         double f=z.cap*h/fmax(z.cap*h,hypot(ax,ay));
         ax*=f;ay*=f;
         if(z.shiftTime>0){ax*=fraction;ay*=fraction;}
+        if(z.clearanceShift)project_clearance(st,i,ax,ay);
         if(clearance(z,x+ax,y+ay)<.05*h)return;
         if(witness&&!retains_coverage(st,i,witness,ax,ay)){stop[i]=1;return;}
         double a[5],b[5];

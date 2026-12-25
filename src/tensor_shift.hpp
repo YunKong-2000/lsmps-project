@@ -105,6 +105,22 @@ LS_HD inline bool retains_coverage(Stencil st,int i,const int* witness,double dx
     return true;
 }
 
+// Orthogonal projection onto n.delta <= max(0,d-h/2), n pointing
+// out of the fluid. Unilateral clearance, not a prescribed layer position.
+// The order is immaterial for the existing orthogonal planar faces.
+LS_HD inline void project_clearance(Stencil st,int i,double& dx,double& dy){
+    for(int k=st.off[i];k<st.off[i+1];++k){
+        int j=st.idx[k];if(j<st.q.fluid)continue;
+        Wall w=st.wall[j-st.q.fluid];if(w.kind!=0)continue;
+        double a=w.x-st.q.x[i],b=w.y-st.q.y[i];
+        if(a*a+b*b>st.h*st.h)continue;
+        double d=a*w.nx+b*w.ny;
+        if(d<0.)continue;
+        double excess=fmax(0.,w.nx*dx+w.ny*dy-fmax(0.,d-.5*st.h));
+        dx-=excess*w.nx;dy-=excess*w.ny;
+    }
+}
+
 LS_HD inline void project_wall_shift(double& dx,double& dy,double x,double y,
                                       bool wx,bool wy,Settings z){
     if(wx)dx=!z.unilateral?0.:(x<z.width*.5?fmax(0.,dx):fmin(0.,dx));

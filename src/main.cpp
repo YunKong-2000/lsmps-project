@@ -25,6 +25,7 @@ struct Args {
     int steps=0;
     bool dynamic=false,mms=false;
     std::string shift,shiftWall,surface,traceIds,traceSteps;
+    bool continuousWall=false;
     double cornerRadius=.75;
     bool cornerAudit=false,cornerShadow=false,cornerCorrect=false,cornerSupport=false;
     double tensorGain=-1,shiftTime=0;
@@ -66,6 +67,7 @@ Args parse(int argc,char** argv){
         else if(flag=="--type-b"){args.typeB=true;args.dynamic=true;}
         else if(flag=="--ddc"){args.ddc=true;args.dynamic=true;}
         else if(flag=="--surface-smooth"){args.smooth=true;args.dynamic=true;}
+        else if(flag=="--continuous-wall"){args.continuousWall=true;args.dynamic=true;}
         else if(flag=="--impact-audit"){args.cornerAudit=true;args.dynamic=true;}
         else if(flag=="--corner-shadow"){args.cornerShadow=args.cornerAudit=true;args.dynamic=true;}
         else if(flag=="--corner-support"){args.cornerSupport=true;args.dynamic=true;}
@@ -105,7 +107,7 @@ Args parse(int argc,char** argv){
             if(args.shift!="off" && args.shift!="zoned" && args.shift!="regular"&&args.shift!="tensor")throw Error(2,"invalid shift mode");
         }else if(flag=="--wall-shift"){
             args.shiftWall=value();args.dynamic=true;
-            if(args.shiftWall!="locked"&&args.shiftWall!="unilateral"&&args.shiftWall!="guarded")throw Error(2,"invalid shift wall");
+            if(args.shiftWall!="locked"&&args.shiftWall!="unilateral"&&args.shiftWall!="guarded"&&args.shiftWall!="clearance")throw Error(2,"invalid shift wall");
         }else if(flag=="--remap"){
             args.remap=value();args.dynamic=true;
         }else if(flag=="--shift-time"){

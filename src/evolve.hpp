@@ -149,7 +149,9 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(!args.shift.empty()){
         z.shift=args.shift!="off";z.tensor=args.shift=="tensor";z.regular=z.tensor||args.shift=="regular";
     }
+    z.continuousWall=args.continuousWall;
     if(!args.shiftWall.empty()){
+        z.clearanceShift=args.shiftWall=="clearance";
         z.protectWall=args.shiftWall=="guarded";
         z.unilateral=z.protectWall||args.shiftWall=="unilateral";
     }
@@ -165,16 +167,19 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     z.shiftTime=args.shiftTime;z.freezeSurface=args.freezeSurface;z.shiftAudit=args.shiftAudit;
     if((z.remap!=Remap::Taylor||z.shiftTime||z.freezeSurface||z.shiftAudit)&&
        (z.channel||!z.shift||!z.lambda))throw Error(2,"remap experiments require active shifting and no open ports");
-    if((z.tensor||z.unilateral)&&(!z.shift||!z.lambda||!(z.openTank||z.channel)))
+    if((z.tensor||z.unilateral||z.clearanceShift)&&(!z.shift||!z.lambda||!(z.openTank||z.channel)))
         throw Error(2,"wall shift experiments require active shifting and a solid wall");
     if(z.confirm && !(z.confirmRadius>z.strong && 2*z.confirmRadius<=c.expanded))
         throw Error(2,"confirmation probe outside neighbor support");
+    if((z.continuousWall||z.clearanceShift)&&(args.cornerShadow||args.cornerCorrect||args.cornerSupport))
+        throw Error(2,"global wall study excludes the legacy corner interventions");
     if(args.cornerShadow&&args.cornerCorrect)throw Error(2,"choose shadow or live corner check");
     if(args.cornerAudit||args.cornerCorrect||args.cornerSupport){
         if(!dam||!z.confirm||args.cornerRadius<.5||args.cornerRadius>1.||
            z.width<8*c.h||z.height<8*c.h)throw Error(2,"corner study requires verified dam_break and radius in [0.5,1]");
         if(args.cornerAudit&&path.empty())throw Error(2,"impact audit requires output");
-        z.cornerRadius=args.cornerRadius;
+        // Recording a region never needs a connectivity grid.
+        if(args.cornerShadow||args.cornerCorrect||args.cornerSupport)z.cornerRadius=args.cornerRadius;
         z.correctCorner=args.cornerCorrect;z.cornerSupport=args.cornerSupport;
     }else if(args.cornerRadius!=.75)throw Error(2,"corner radius requires corner study");
     if(args.end>0)z.end=args.end;
@@ -182,7 +187,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(args.dump)throw Error(2,"--dump-ppe is for a fixed single projection");
     if(!path.empty()){
         save(path/"stabilization.json",[&](auto& o){
-            o<<J{{"corner_radius",z.cornerRadius},{"corner_check",z.correctCorner},{"corner_shadow",args.cornerShadow},{"corner_support",z.cornerSupport},
+            o<<J{{"continuous_wall",z.continuousWall},{"corner_radius",z.cornerRadius},{"corner_check",z.correctCorner},{"corner_shadow",args.cornerShadow},{"corner_support",z.cornerSupport},
                  {"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},
                  {"shift_audit",z.shiftAudit},{"filter",z.filter},{"pair_viscosity",z.viscosityPair},
                  {"volume_gain",0},{"reentry",0},{"splash_enabled",z.splash},{"rank_repair",z.rankRepair},
@@ -194,7 +199,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         active["end_s"]=z.end;
         active["shift"]["mode"]=z.tensor?"tensor":z.regular?"regular":z.shift?"zoned":"off";
         active["shift"]["repulsion"]=z.repulsion;
-        active["shift"]["wall"]=z.protectWall?"guarded":z.unilateral?"unilateral":"locked";
+        active["shift"]["wall"]=z.clearanceShift?"clearance":z.protectWall?"guarded":z.unilateral?"unilateral":"locked";
         active["shift"]["tensor_gain"]=z.tensorGain;
         active["spatial"]["surface_mode"]=z.confirm?"verified":"legacy";
         active["spatial"]["confirm_radius_over_dp"]=z.confirmRadius;
@@ -329,11 +334,12 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         if(args.cornerAudit){
             int changed=0;
             for(size_t i=0;i<n;++i){
-                changed+=r.enclosed[i];
+                int enclosed=r.enclosed.empty()?0:r.enclosed[i];
+                changed+=enclosed;
                 double dx=(z.width-r.xp[i])/c.h,dy=r.yp[i]/c.h;
                 if(dx>10||dy>std::max(10.,.08/c.h+4.))continue;
                 corner<<accepted+1<<','<<time+dt<<','<<f.id[i]<<','<<dx<<','<<dy<<','<<r.surface[i]
-                      <<','<<f.surface[i]<<','<<r.splash[i]<<','<<r.enclosed[i]<<','<<r.arcs[i]
+                      <<','<<f.surface[i]<<','<<r.splash[i]<<','<<enclosed<<','<<r.arcs[i]
                       <<','<<r.order[i]<<','<<r.fitStatus[i]<<','<<r.pressure[i]<<','<<r.div[i]
                       <<','<<r.divPressure[i]<<','<<r.divAfter[i]<<','<<r.up[i]<<','<<r.vp[i]<<','<<r.guard[i]<<','<<r.addedWallBits<<'\n';
             }
@@ -478,7 +484,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     summary.update({{"predictor_clipped",limited},{"linear_gradient",linear},{"ballistic",ballistic},
                     {"graph_rows",rescue},{"arc_rejected",discarded},
                     {"surface_mode",z.confirm?"verified":"legacy"},{"impact_limiter",z.rough},
-                    {"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},{"tensor_gain",z.tensorGain},{"wall_shift",z.protectWall?"guarded":z.unilateral?"unilateral":"locked"},{"shift_mode",z.tensor?"tensor":z.regular?"regular":z.shift?"zoned":"off"}});
+                    {"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},{"tensor_gain",z.tensorGain},{"continuous_wall",z.continuousWall},{"wall_shift",z.clearanceShift?"clearance":z.protectWall?"guarded":z.unilateral?"unilateral":"locked"},{"shift_mode",z.tensor?"tensor":z.regular?"regular":z.shift?"zoned":"off"}});
     if(c.name=="hydrostatic")summary["max_discrete_pressure_error"]=maxPressureError;
     if(f.x.size()+ports.out!=initialN+ports.in)throw Error(6,"particle balance failure");
     if(args.check && c.name=="hydrostatic" && (peakSpeed>1e-5||maxPressureError>1.e-4))

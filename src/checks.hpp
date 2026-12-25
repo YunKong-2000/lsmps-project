@@ -2,7 +2,7 @@
 #include "engine.hpp"
 
 namespace ls {
-inline void test_cloud(bool perturb,bool barrier,bool tank=false){
+inline void test_cloud(bool perturb,bool barrier,bool tank=false,bool weighted=false){
     Vec x,y;
     for(int i=0;i<9;++i)for(int j=0;j<9;++j){
         x.push_back(j+.5+(perturb?.13*std::sin(7*i+j):0));
@@ -34,6 +34,8 @@ inline void test_cloud(bool perturb,bool barrier,bool tank=false){
         if(actual!=expected) throw Error(4,"neighbor set mismatch");
     }
     Stencil st{pts,samples.p,edges.offset.p,edges.index.p,1,3.1,3.8};
+    D weights(weighted?Vec(walls.size(),.6):Vec{});
+    st.participation=weights.p;
     if(tank){
         // Includes both fluid->wall and wall->fluid contributions.
         I wet(Ind(walls.size(),1)), retry(Ind(fluid,0));
@@ -174,6 +176,11 @@ inline void test_splash(){
     try{project(c,false);}
     catch(const Error& e){refused=e.code==4&&std::string(e.what()).find("local fit at particle 0, reason 2")!=std::string::npos;}
     if(!refused)throw Error(6,"lost unmodified ID 190 failure");
+    c.cfg.continuousWall=true;
+    auto kept=project(c,false);
+    if(kept.fitStatus[0]!=0||kept.surface[0]||kept.row[0]<0||!std::isfinite(kept.pressure[0]))
+        throw Error(6,"smooth wall participation lost ID 190");
+    c.cfg.continuousWall=false;
     c.cfg.rankRepair=true;
     auto fixed=project(c,false);
     if(fixed.fitStatus[0]!=7||fixed.surface[0]||fixed.row[0]<0||!std::isfinite(fixed.pressure[0]))
@@ -315,7 +322,40 @@ inline void test_corner(){
     });
     check_status(flags,"corner wall support");
 }
+inline void test_wall_model(){
+    // The new normal constraint is local; test the same clearance in
+    // arbitrarily rotated frames without using a tank axis or face index.
+    Vec x,y;
+    std::vector<Wall> walls;
+    Ind ptr,idx;
+    for(int i=0;i<8;++i){
+        double t=.47*i,dx=std::cos(t),dy=std::sin(t);
+        x.push_back(0);y.push_back(0);
+        double gap=i%2?.505:.4;
+        walls.push_back({dx*gap,dy*gap,dx,dy,1.,0});
+        ptr.push_back(i);idx.push_back(i+8);
+    }
+    ptr.push_back(8);
+    for(auto w:walls){x.push_back(w.x);y.push_back(w.y);}
+    D X(x),Y(y);I off(ptr),col(idx),status(8);
+    Buffer<Wall> sample(walls);
+    Stencil st{{8,16,X.p,Y.p,nullptr,0},sample.p,off.p,col.p,1.,3.1,3.8};
+    auto fail=status.p;
+    each(8,LS_FOR(int i){
+        auto w=st.wall[i];
+        double a=.01*w.nx-.003*w.ny,b=.01*w.ny+.003*w.nx;
+        project_clearance(st,i,a,b);
+        fail[i]=!(fabs(a*w.nx+b*w.ny-(i%2?.005:0.))<1e-12&&fabs(b*w.nx-a*w.ny-.003)<1e-12);
+        a=-.01*w.nx;b=-.01*w.ny;
+        project_clearance(st,i,a,b);
+        if(!(fabs(a*w.nx+b*w.ny+.01)<1e-12))fail[i]=2;
+        if(participation_weight(1.)!=1.||participation_weight(1.5)!=0.||
+           participation_weight(1.25)!=.5||fabs(participation_weight(1.15)-.784)>1.e-12)fail[i]=3;
+    });
+    check_status(status,"clearance and participation");
+}
 void self_test(){
+    test_wall_model();
     test_corner();
     test_remap();
     test_tensor_shift();
@@ -325,6 +365,7 @@ void self_test(){
     test_cloud(true,false);
     test_cloud(true,true);
     test_cloud(true,false,true);
+    test_cloud(true,false,true,true);
     I flag(1); auto f=flag.p;
     each(1,LS_FOR(int){
         Fit<5> singular{};

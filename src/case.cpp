@@ -192,7 +192,8 @@ Case load_case(const std::string& directory,const std::string& name,double dp,do
     z.tensor=shift.at("mode")=="tensor";
     z.regular=z.tensor||shift.at("mode")=="regular";
     if(shift.contains("wall")){
-        require(shift.at("wall")=="locked"||shift.at("wall")=="unilateral"||shift.at("wall")=="guarded","invalid shift wall");
+        require(shift.at("wall")=="locked"||shift.at("wall")=="unilateral"||shift.at("wall")=="guarded"||shift.at("wall")=="clearance","invalid shift wall");
+        z.clearanceShift=shift.at("wall")=="clearance";
         z.protectWall=shift.at("wall")=="guarded";
         z.unilateral=z.protectWall||shift.at("wall")=="unilateral";
     }
