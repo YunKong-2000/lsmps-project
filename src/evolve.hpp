@@ -176,6 +176,12 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     else if(args.remap=="none")z.remap=Remap::None;
     else if(args.remap!="taylor")throw Error(2,"invalid velocity remap");
     z.shiftTime=args.shiftTime;z.freezeSurface=args.freezeSurface;z.shiftAudit=args.shiftAudit;
+    z.predictShift=args.predictShift;z.slideShift=args.slideShift;
+    z.adaptiveCap=args.adaptiveCap;z.volumeShift=args.volumeShift;
+    if((z.adaptiveCap&&(z.adaptiveCap<z.cap||z.adaptiveCap>.2))||z.volumeShift>1.)
+        throw Error(2,"adaptive cap must lie between base cap and 0.2, volume shift strength at most 1");
+    if((z.predictShift||z.slideShift||z.adaptiveCap||z.volumeShift)&&(!z.shift||!z.lambda||z.channel))
+        throw Error(2,"shift controls need active shifting without open ports");
     if((z.remap!=Remap::Taylor||z.shiftTime||z.freezeSurface||z.shiftAudit)&&
        (z.channel||!z.shift||!z.lambda))throw Error(2,"remap experiments require active shifting and no open ports");
     if((z.tensor||z.unilateral||z.clearanceShift)&&(!z.shift||!z.lambda||!(z.openTank||z.channel)))
@@ -191,6 +197,8 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         save(path/"stabilization.json",[&](auto& o){
             o<<J{
                  {"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},
+                 {"predict_shift",z.predictShift},{"slide_shift",z.slideShift},
+                 {"adaptive_cap",z.adaptiveCap},{"volume_shift",z.volumeShift},
                  {"shift_audit",z.shiftAudit},{"filter",z.filter},{"pair_viscosity",z.viscosityPair},
                  {"volume_gain",0},{"reentry",0},{"splash_enabled",z.splash},{"rank_repair",z.rankRepair},
                  {"coupled_gradient",z.coupled},{"type_b",z.typeB},{"ddc",z.ddc},{"surface_smooth",z.smooth},{"projection",compatible?"compatible":"standard"},
@@ -240,7 +248,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(!path.empty()){
         for(auto* o:{&stats,&probe,&attempts}){o->exceptions(std::ios::badbit|std::ios::failbit);*o<<std::setprecision(17);}
         stats.open(path/"steps.csv");probe.open(path/"probes.csv");attempts.open(path/"attempts.csv");
-        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected,pair_delta_E,pressure_div_rms,linear_before,linear_after,repair_iters,repair_converged,repair_skipped,repair_max_dv,repair_delta_E,repair_div_rms,splash_count,splash_enter,splash_leave,rank_pressure,rank_velocity,ridge_count,type_b_rows,coupled_rows,ddc_rows,smooth_rows,type_b_fallback,gradient_fallback,smooth_skipped,tensor_sites,wall_away_count,coverage_stops,shift_px,shift_py,shift_dL,shift_dU,shift_dMechanical,shift_path_m,shift_scale,shift_rejected\n";
+        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected,pair_delta_E,pressure_div_rms,linear_before,linear_after,repair_iters,repair_converged,repair_skipped,repair_max_dv,repair_delta_E,repair_div_rms,splash_count,splash_enter,splash_leave,rank_pressure,rank_velocity,ridge_count,type_b_rows,coupled_rows,ddc_rows,smooth_rows,type_b_fallback,gradient_fallback,smooth_skipped,tensor_sites,wall_away_count,coverage_stops,shift_px,shift_py,shift_dL,shift_dU,shift_dMechanical,shift_path_m,shift_scale,shift_rejected,radial_sites,raised_cap_sites,slide_sites,volume_sites,psi_iters,psi_residual,psi_tolerance,close_pairs,tight_pairs,min_after_h\n";
         probe<<"t,quantity,position,value,wet\n";
         attempts<<"step,t,dt,attempt,status,reason\n";
         fs::create_directories(path/"fields");
@@ -286,7 +294,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
             try{
                 if(!(dt>1.e-5*std::min(z.dtMax,z.end) && time+dt>time))throw Error(6,"time step collapsed");
                 r=project(c,false,solver.get());
-                redistribute(c,r);
+                redistribute(c,r,solver.get());
                 trace.record(accepted+1,retry,time,c,r);
                 measure(c,r);
                 energy=div0=div1=umax=newAcc=0;front=r.x[0];flips=surface=0;
@@ -426,7 +434,10 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                 for(int count:opCounts)stats<<','<<count;
                 stats<<','<<r.tensorSites<<','<<r.wallDepartures<<','<<r.coverageStops
                      <<','<<r.shiftPx<<','<<r.shiftPy<<','<<r.shiftL<<','<<r.shiftPotential
-                     <<','<<r.shiftEnergy+r.shiftPotential<<','<<r.shiftPath<<','<<r.shiftScale<<','<<r.shiftRejected<<'\n';
+                     <<','<<r.shiftEnergy+r.shiftPotential<<','<<r.shiftPath<<','<<r.shiftScale<<','<<r.shiftRejected
+                     <<','<<r.radialSites<<','<<r.raisedSites<<','<<r.slideSites<<','<<r.volumeSites
+                     <<','<<r.volumeSolve.iterations<<','<<r.volumeSolve.residual<<','<<r.volumeSolve.tolerance
+                     <<','<<r.closePairs<<','<<r.tightPairs<<','<<r.minAfter<<'\n';
             }
             if(accepted%z.flush==0||last){stats.flush();probe.flush();}
             if(scheduled){

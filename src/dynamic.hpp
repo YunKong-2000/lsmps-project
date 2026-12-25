@@ -2,6 +2,7 @@
 #include "fit.hpp"
 #include "tensor_shift.hpp"
 #include "remap.hpp"
+#include "shift_control.hpp"
 
 namespace ls {
 // Discretize the two probe circles with the same 32 directions. Wall
@@ -422,12 +423,12 @@ inline void regularize(Stencil st,double* u,double* v,Settings z){
 }
 
 // Rebuild ARC on the post-advection snapshot before computing displacements.
-void redistribute(const Case& c,Result& r){
+void redistribute(const Case& c,Result& r,LinearSolver* solver){
     Settings z=c.cfg;
     if(!z.shift||!z.lambda)return;
     double fraction=z.shiftTime>0?std::min(1.,c.dt/z.shiftTime):1.;
     r.shiftScale=fraction;
-    double h=c.h;
+    double h=c.h,dt=c.dt;
     Geometry g(c,r.x,r.y);
     auto st=g.stencil;
     auto q=st.q;
@@ -460,6 +461,15 @@ void redistribute(const Case& c,Result& r){
     double n0=0;
     for(int i=-8;i<=8;++i)for(int j=-8;j<=8;++j)
         if(i||j)n0+=norm_weight(std::hypot(i,j),st.base);
+    D volX(z.volumeShift?n:0),volY(z.volumeShift?n:0);
+    auto vx=volX.p,vy=volY.p;
+    if(z.volumeShift){
+        double speed=0;
+        for(int i=0;i<n;++i)if(!r.splash[i])speed=std::max(speed,std::hypot(r.u[i],r.v[i]));
+        r.volumeSolve=volume_gradient(st,fs,z.volumeShift*speed*dt/h,vx,vy,solver);
+    }
+    Buffer<ShiftObservation> observations(z.shiftAudit?n:0);
+    auto audit=observations.p;
     Buffer<Release> proposals(z.tensor&&z.tensorGain>0?n:0);
     auto sites=proposals.p;
     if(sites)each(n,LS_FOR(int i){
@@ -473,6 +483,7 @@ void redistribute(const Case& c,Result& r){
     auto sx=dx.p,sy=dy.p,au=du.p,av=dv.p,u=oldU.p,v=oldV.p;
     each(n,LS_FOR(int i){
         sx[i]=sy[i]=au[i]=av[i]=0;
+        if(audit)audit[i]=ShiftObservation{};
         if(chosen)chosen[i]=0;
         if(stop)stop[i]=0;
         double x=q.x[i],y=q.y[i];
@@ -501,6 +512,21 @@ void redistribute(const Case& c,Result& r){
                 ax+=factor*rx;ay+=factor*ry;
             }
         }
+        PairDemand demand{};
+        if(z.predictShift||z.slideShift||z.adaptiveCap){
+            for(int k=st.off[i];k<st.off[i+1];++k){
+                int j=st.idx[k];if(j>=n||st.detached(j))continue;
+                demand.add(x-q.x[j],y-q.y[j],u[i]-u[j],v[i]-v[j],h,dt,fraction);
+            }
+            if(z.predictShift){
+                ax+=demand.x/fraction;ay+=demand.y/fraction;
+                if(audit)audit[i].radial=hypot(demand.x,demand.y)>1.e-10*h;
+            }
+        }
+        if(vx){
+            ax+=vx[i]/fraction;ay+=vy[i]/fraction;
+            if(audit)audit[i].volume=hypot(vx[i],vy[i])>1.e-10*h;
+        }
         bool active=selected(st,i,sites);
         if(active){
             ax+=h*z.tensorGain*sites[i].x;
@@ -514,9 +540,17 @@ void redistribute(const Case& c,Result& r){
         bool wy=(z.openTank||z.channel)&&(y<h||(z.channel&&z.height-y<h));
         if(fs[i]&&(wx||wy))return;
         if(!z.clearanceShift)project_wall_shift(ax,ay,x,y,wx,wy,z);
-        double f=z.cap*h/fmax(z.cap*h,hypot(ax,ay));
+        // Predictive and potential proposals already include dt. The division
+        // above avoids a second time scaling in the shared limiter.
+        double limit=demand.limit(h,fraction,z.cap,z.adaptiveCap);
+        double cap=z.adaptiveCap?limit/fraction:z.cap*h;
+        if(audit)audit[i].raised=limit>z.cap*h*fraction+1.e-12*h;
+        double f=cap/fmax(cap,hypot(ax,ay));
         ax*=f;ay*=f;
         if(z.shiftTime>0){ax*=fraction;ay*=fraction;}
+        if(z.slideShift && add_slide(st,i,demand,dt,limit,fs[i],ex[i],ey[i],wx,wy,z,ax,ay)){
+            if(audit)audit[i].slide=1;
+        }
         if(z.clearanceShift)project_clearance(st,i,ax,ay);
         if(clearance(z,x+ax,y+ay)<.05*h)return;
         if(witness&&!retains_coverage(st,i,witness,ax,ay)){stop[i]=1;return;}
@@ -552,6 +586,24 @@ void redistribute(const Case& c,Result& r){
             }
             return;
         }
+    }
+    if(audit){
+        each(n,LS_FOR(int i){
+            if(st.detached(i))return;
+            for(int k=st.off[i];k<st.off[i+1];++k){
+                int j=st.idx[k];if(j<=i||j>=n||st.detached(j))continue;
+                double a=hypot(xx[i]-xx[j],yy[i]-yy[j])/h;
+                audit[i].minAfter=fmin(audit[i].minAfter,a);
+                audit[i].close+=a<.65;
+                audit[i].veryClose+=a<.5;
+            }
+        });
+        double minimum=1.e300;
+        for(auto a:observations.host()){
+            r.radialSites+=a.radial;r.raisedSites+=a.raised;r.slideSites+=a.slide;r.volumeSites+=a.volume;
+            r.closePairs+=a.close;r.tightPairs+=a.veryClose;minimum=std::min(minimum,a.minAfter);
+        }
+        r.minAfter=minimum<1.e300?minimum:0.;
     }
     auto newX=X.host(),newY=Y.host(),newU=U.host(),newV=V.host();
     if(chosen)for(int site:selectedSites.host())r.tensorSites+=site;

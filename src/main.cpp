@@ -26,6 +26,8 @@ struct Args {
     bool dynamic=false,mms=false;
     std::string shift,shiftWall,surface,traceIds,traceSteps;
     bool cornerAudit=false;
+    bool predictShift=false,slideShift=false;
+    double adaptiveCap=0,volumeShift=0;
     double scanRadius=0,coneAngle=0,countRatio=0;
     double lightRadius=0,lightGap=0,lightAngle=0;
     int diskRun=0,lightBins=0;
@@ -90,6 +92,10 @@ Args parse(int argc,char** argv){
             if(pos!=s.size() || !(args.filter>=0&&args.filter<=1))throw Error(2,"filter must be in [0,1]");
             args.dynamic=true;
         }
+        else if(flag=="--predict-shift"){args.predictShift=true;args.dynamic=true;}
+        else if(flag=="--slide-shift"){args.slideShift=true;args.dynamic=true;}
+        else if(flag=="--adaptive-cap"){args.adaptiveCap=positive();args.dynamic=true;}
+        else if(flag=="--volume-shift"){args.volumeShift=positive();args.dynamic=true;}
         else if(flag=="--trace-ids"){args.traceIds=value();args.dynamic=true;}
         else if(flag=="--trace-steps"){args.traceSteps=value();args.dynamic=true;}
         else if(flag=="--dynamic")args.dynamic=true;

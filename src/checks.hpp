@@ -351,7 +351,36 @@ inline void test_surface(){
         check_status(flags,name);
     }
 }
+inline void test_shift_controls(){
+    I errors(1);auto flag=errors.p;
+    D x(Vec{0.,-.6,.6}),y(Vec{0.,0.,0.});
+    I ptr(Ind{0,2,4,6}),idx(Ind{1,2,0,2,0,1});
+    Stencil st{{3,3,x.p,y.p,nullptr,0},nullptr,ptr.p,idx.p,1.,3.1,3.8};
+    each(1,LS_FOR(int i){
+        PairDemand a{},b{};
+        a.add(.6,0,-.08,.02,1.,1.,1.);
+        b.add(-.6,0,.08,-.02,1.,1.,1.);
+        bool ok=fabs(a.x-.04)<1.e-12&&fabs(a.x+b.x)<1.e-12&&a.limit(1.,1.,.01,.03)==.03;
+        ok=ok&&volume_source(1.2,false,false)<0&&volume_source(1.2,false,true)==0
+             &&volume_source(.95,true,false)==0&&volume_source(.8,true,false)>0;
+        Settings z{};
+        double dx=0,dy=0;
+        ok=ok&&add_slide(st,i,a,1.,.01,false,0,0,false,false,z,dx,dy)&&dy>0&&dx==0;
+        dx=.01;dy=0;
+        ok=ok&&!add_slide(st,i,a,1.,.01,false,0,0,false,false,z,dx,dy);
+        a.vt=0;dx=0;
+        flag[i]=!(ok&&!add_slide(st,i,a,1.,.01,false,0,0,false,false,z,dx,dy));
+    });
+    check_status(errors,"shift demand and slide budget");
+    I mask(Ind{0,0,0});D dx(3),dy(3);
+    auto solve=volume_gradient(st,mask.p,.1,dx.p,dy.p,nullptr);
+    auto u=dx.host(),v=dy.host();
+    if(solve.residual>solve.tolerance||!(u[1]<0&&u[2]>0)||fabs(u[1]+u[2])>1.e-10||
+       fabs(u[0])>1.e-10||v[0]!=0||v[1]!=0||v[2]!=0)
+        throw Error(4,"volume shift symmetry");
+}
 void self_test(){
+    test_shift_controls();
     test_surface();
     test_wall_model();
     test_remap();

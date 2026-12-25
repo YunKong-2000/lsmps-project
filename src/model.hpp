@@ -43,6 +43,8 @@ struct Settings {
     double filter=.1,confirmRadius=1.25,repulsion=.25;
     bool confirm=false,regular=false,tensor=false,unilateral=false,protectWall=false;
     bool clearanceShift=false;
+    bool predictShift=false,slideShift=false;
+    double adaptiveCap=0,volumeShift=0;
     double tensorGain=.02,shiftTime=0;
     Remap remap=Remap::Taylor;
     bool freezeSurface=false,shiftAudit=false;
@@ -97,6 +99,9 @@ struct ProjectionReport {
 };
 struct Result {
     ProjectionReport repair;
+    Report volumeSolve;
+    int radialSites=0,raisedSites=0,slideSites=0,volumeSites=0,closePairs=0,tightPairs=0;
+    double minAfter=0;
     Vec divPressure,divRepair,deltaX,deltaY;
     Vec xp,yp,up,vp,pressure,u,v,x,y,div,divAfter;
     Ind row,ptr,col,offset,neighbor;
@@ -127,5 +132,5 @@ std::unique_ptr<LinearSolver> make_native();
 Result project(const Case&,bool dump,LinearSolver* alternate=nullptr);
 void self_test();
 void accuracy(const std::string& directory);
-void redistribute(const Case&,Result&);
+void redistribute(const Case&,Result&,LinearSolver* solver=nullptr);
 }
