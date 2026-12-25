@@ -119,6 +119,10 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         }
     });
     if(z.dynamic)check_status(badPredict,"predictor");
+#ifdef LSMPS_PRESSURE_REPLAY
+    // Host verification executable only. Never change the advancing trajectory.
+    replay::predictor(x,y,u,v);
+#endif
     auto cells=bounds(f.x,f.y,f.walls,c.expanded*h);
     auto adj=neighbors(q,cells);
     auto off=adj.offset.p,idx=adj.index.p;
@@ -131,6 +135,9 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     }
     if(z.dynamic){wet_samples(st,wet.p);st.wet=wet.p;}
     else if(nw)st.wetHeight=*std::max_element(f.y.begin(),f.y.end())+.5*h;
+#ifdef LSMPS_PRESSURE_REPLAY
+    replay::support(wet.p,detached);
+#endif
     if(z.dynamic) regularize(st,u,v,z);
     double pairDE=dissipate(st,u,v,z.viscosityPair,dt,std::sqrt(P/rho),rho);
     traces(st,u,v,z.channel,z.rough);
@@ -194,6 +201,9 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
             if(!pass && ok)mask[i]=0;
             if(pass)arcs[i]=pass;
         }
+#ifdef LSMPS_PRESSURE_REPLAY
+        mask[i]=replay::surface(i);
+#endif
         risk[i]=warn&&!mask[i];
         if(!ok||(z.dynamic&&risk[i])){
             again[i]=1;radius=st.expanded;
@@ -269,6 +279,9 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         if(st.typeB(i))st.divergence(i,R,u,v,d[i]);
         if(grad)grad[i]=slope(st,i,R,u,v);
     });
+#ifdef LSMPS_PRESSURE_REPLAY
+    replay::sources(d,Q,mask,again);
+#endif
     int m=offsets(active,row);
     if(m==n&&!z.channel)throw Error(4,"unanchored pressure domain");
     I counts(m),ptr(m+1);
