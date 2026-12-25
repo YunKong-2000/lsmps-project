@@ -29,8 +29,10 @@ struct Control {
     int limit=1500,recheck=25;
 };
 enum class Remap { Taylor, None, Momentum, Kinetic, Mechanical };
+enum class WallDivergence { Independent, Edge, Affine };
 enum class Detector { Arc, Count, Cone, Disk, Sector, Shibata };
 struct Settings {
+    WallDivergence wallDiv=WallDivergence::Independent;
     Detector detector=Detector::Arc;
     double scanRadius=2.1,coneAngle=55.,coneCos=0.,countRatio=.8;
     double lightRadius=.5,lightGap=15.,lightAngle=60.;
@@ -101,6 +103,7 @@ struct ProjectionReport {
 struct Result {
     ProjectionReport repair;
     Report volumeSolve;
+    Vec ppeDiv;
     int radialSites=0,raisedSites=0,slideSites=0,volumeSites=0,closePairs=0,tightPairs=0;
     double minAfter=0;
     Vec divPressure,divRepair,deltaX,deltaY;

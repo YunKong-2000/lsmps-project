@@ -26,7 +26,7 @@ struct Args {
     bool dynamic=false,mms=false;
     std::string shift,shiftWall,surface,traceIds,traceSteps;
     bool cornerAudit=false;
-    std::string pressureWall="wet";
+    std::string pressureWall="wet",wallDiv="independent";
     double captureFrom=0;
     bool predictShift=false,slideShift=false;
     double adaptiveCap=0,volumeShift=0;
@@ -93,6 +93,11 @@ Args parse(int argc,char** argv){
             auto s=value();size_t pos;args.filter=std::stod(s,&pos);
             if(pos!=s.size() || !(args.filter>=0&&args.filter<=1))throw Error(2,"filter must be in [0,1]");
             args.dynamic=true;
+        }
+        else if(flag=="--wall-divergence"){
+            args.wallDiv=value();args.dynamic=true;
+            if(args.wallDiv!="independent"&&args.wallDiv!="edge"&&args.wallDiv!="affine")
+                throw Error(2,"invalid wall divergence mode");
         }
         else if(flag=="--pressure-wall"){
             auto mode=value();

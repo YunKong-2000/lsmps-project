@@ -69,6 +69,7 @@ void write_pressure(const fs::path& path,const std::vector<std::uint64_t>& ids,c
         array("Float64","lap_ratio",r.ratio);array("Float64","div_pressure",r.divPressure);
         array("Float64","div_repair",r.divRepair);
         array("Float64","repair_du",r.deltaX);array("Float64","repair_dv",r.deltaY);array("Float64","div_before",r.div);
+        if(!r.ppeDiv.empty())array("Float64","div_ppe",r.ppeDiv);
         array("Float64","div_corrected",r.divAfter);
     });
 }

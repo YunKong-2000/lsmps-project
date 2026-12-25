@@ -73,7 +73,7 @@ struct ParticleTrace {
                          <<','<<fx<<','<<fy<<'\n';
                 }
             }
-            double source=-c.h*c.h*c.rho/c.dt*r.div[i];
+            double source=-c.h*c.h*c.rho/c.dt*(r.ppeDiv.empty()?r.div[i]:r.ppeDiv[i]);
             double residual=diagonal*r.pressure[i]-source-flux-sum;
             if(r.surface[i])diagonal=source=flux=sum=residual=0;
             samples<<step<<','<<retry<<','<<time<<','<<time+c.dt<<','<<c.dt<<','<<f.id[i]<<','<<bits

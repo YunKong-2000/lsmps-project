@@ -1,6 +1,6 @@
 #pragma once
 #include "impact.hpp"
-#include "pressure_wall.hpp"
+#include "joint_wall.hpp"
 #include "compatible.hpp"
 #include "local.hpp"
 #include <iomanip>
@@ -290,6 +290,10 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
 #ifdef LSMPS_PRESSURE_REPLAY
     replay::sources(d,Q,mask,again);
 #endif
+    const bool joint=z.wallDiv!=WallDivergence::Independent;
+    D ppeDiv(joint?n:0);
+    auto used=ppeDiv.p;
+    if(joint)each(n,LS_FOR(int i){used[i]=d[i];});
     int m=offsets(active,row);
     if(m==n&&!z.channel)throw Error(4,"unanchored pressure domain");
     I counts(m),ptr(m+1);
@@ -332,16 +336,25 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
         if(mask[i])return;
         int r=rows[i],k0=rp[r],pos=k0+1;
         double diagonal=0,source=-h*h*rho/dt*d[i];
+        double wallSum=0;
+        bool near=joint&&has_solid(st,i);
         for(int k=off[i];k<off[i+1];++k){
             int j=idx[k];
             if(j>=n){
                 if(wall[j-n].kind==2)diagonal+=L[k];
-                source+=L[k]*Q[j-n];
+                if(near)wallSum+=L[k]*Q[j-n];
+                else source+=L[k]*Q[j-n];
             }
             else{
                 diagonal+=L[k]; // Include zero-pressure Dirichlet neighbors.
                 if(!mask[j] && L[k]!=0){col[pos]=rows[j];a[pos++]=-L[k];}
             }
+        }
+        if(near){
+            auto rowSource=joint_source(st,i,L,u,v,z.wallDiv);
+            source=-rho*h/dt*rowSource.net;
+            used[i]=(rowSource.net+dt/(rho*h)*wallSum)/h;
+            op[i]|=128|(rowSource.fallback?256:0);
         }
         if(z.channel&&x[i]>z.width-h){
             source=(1-diagonal)*z.outlet;
@@ -366,6 +379,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     CsrView A{m,nnz,rp,col,a};
     auto& solver=alternate?*alternate:static_cast<LinearSolver&>(native);
     out.report=solver.solve(A,b,p,c.control);
+    if(joint)out.ppeDiv=ppeDiv.host();
     D pressure(n),un(total),vn(total),xn(n),yn(n),divFinal(n);
     auto pr=pressure.p,U=un.p,V=vn.p,X=xn.p,Y=yn.p,df=divFinal.p;
     each(n,LS_FOR(int i){pr[i]=mask[i]?0:P*p[rows[i]];});

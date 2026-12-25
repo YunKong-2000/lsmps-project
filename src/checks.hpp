@@ -142,6 +142,33 @@ inline void test_cloud(bool perturb,bool barrier,bool tank=false){
     }
     each(fluid,LS_FOR(int i){status[i]=!st.weights(i,3.1,a,b,l);});
     check_status(flag,"polynomial test");
+    if(tank){
+        for(int test=0;test<3;++test){
+            // A gradient of a quadratic, rigid spin, and a general affine shear.
+            Vec U(n),V(n);
+            for(int j=0;j<n;++j){
+                U[j]=test==1?-y[j]:1.+.4*x[j]+(test==0?.3:-1.2)*y[j];
+                V[j]=test==1?x[j]:-2.+.3*x[j]+.1*y[j];
+            }
+            D u(U),v(V);
+            auto up=u.p,vp=v.p;
+            each(fluid,LS_FOR(int i){
+                double flux=0.;
+                for(int k=st.off[i];k<st.off[i+1];++k){
+                    int j=st.idx[k];
+                    if(j<fluid)continue;
+                    auto w=st.wall[j-fluid];
+                    flux+=l[k]*(w.nx*up[j]+w.ny*vp[j]);
+                }
+                auto corrected=joint_source(st,i,l,up,vp,WallDivergence::Affine);
+                auto edge=joint_source(st,i,l,up,vp,WallDivergence::Edge);
+                double target=test==1?0.:.5;
+                status[i]=corrected.fallback||!(fabs(corrected.net+flux-target)<1.e-9)
+                    ||(test==0&&!(fabs(edge.net+flux-target)<1.e-9));
+            });
+            check_status(flag,"affine wall divergence");
+        }
+    }
     auto ax=gx.host(),ay=gy.host(),al=lap.host();
     for(int i=0;i<fluid;++i) for(int d=0;d<6;++d){
         double sx=0,sy=0,sl=0;
