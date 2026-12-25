@@ -12,7 +12,7 @@ from dam_reference import save
 METHODS=['wet','radial','support','combined']
 
 
-def run(opts):
+def run(opts,paired=False):
     root,out=opts.root,opts.out
     a,h=load(root)
     choose(root,out,10)
@@ -31,7 +31,7 @@ def run(opts):
     def worker(j):
         path=parts/str(j)
         with path.with_suffix('.log').open('w') as log:
-            code=subprocess.run([opts.exe,'cases',str(h),root/'pressure_steps.bin',path,'source' if opts.source else 'wallops'],
+            code=subprocess.run([opts.exe,'cases',str(h),root/'pressure_steps.bin',path,'paired' if paired else 'source' if opts.source else 'wallops'],
                                 input=''.join(tasks[j::opts.jobs]),text=True,stderr=log).returncode
         if code:raise RuntimeError(path.with_suffix('.log').read_text()[-500:])
     with ThreadPoolExecutor(opts.jobs) as pool:list(pool.map(worker,range(opts.jobs)))

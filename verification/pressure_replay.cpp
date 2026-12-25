@@ -157,7 +157,7 @@ void detail(const Case& c,const Result& r,const Ind& ids,std::ostream& log){
 int main(int argc,char** argv){
     using namespace ls;
     using namespace ls::replay;
-    if(argc!=5&&argc!=6){std::cerr<<"pressure_replay CASE_DIR DP ARCHIVE OUTPUT_PREFIX [single|wallops|source] < step_ids.txt\n";return 2;}
+    if(argc!=5&&argc!=6){std::cerr<<"pressure_replay CASE_DIR DP ARCHIVE OUTPUT_PREFIX [single|wallops|source|paired] < step_ids.txt\n";return 2;}
     try{
         double h=std::stod(argv[2]);
         auto c=load_case(argv[1],"dam_break",h,.0004);
@@ -178,7 +178,8 @@ int main(int argc,char** argv){
         out<<std::setprecision(17)<<"step,id,mode,ok,p,p1,div_star_rms,div_pressure_rms,div_local,dp_error,div_error,residual,tolerance\n";
         log<<std::setprecision(17)<<"step,id,t,dt,x,y,p,fs,order,guard,expanded,fluid,wall,dmin_h,neighbor_flips,wet_changes,div_star,div_pressure,div_repair,div_after,LDG_fluid,LDG_wall,trace_nonlinear,algebraic,p_div,p_flux,p_neighbors,diag,p1,balance_error,rms_fluid,rms_wall,rms_trace,rms_algebraic,prior_remap_speed,repair_speed\n";
         std::ofstream rows;
-        if(argc==6&&std::string(argv[5])=="wallops"){
+        bool paired=argc==6&&std::string(argv[5])=="paired";
+        if(paired||(argc==6&&std::string(argv[5])=="wallops")){
             rows.exceptions(std::ios::badbit|std::ios::failbit);
             rows.open(std::string(argv[4])+".rows");
             rows<<std::setprecision(17)<<"step,id,mode,order,diag,wall_l1,wall_peak,wall_point,div_pa,flux_pa,neighbor_pa,div_change\n";
@@ -186,7 +187,7 @@ int main(int argc,char** argv){
         auto solver=make_native();
         bool wallops=argc==6&&std::string(argv[5])=="wallops";
         sourceStudy=argc==6&&std::string(argv[5])=="source";
-        bool single=argc==6&&!wallops&&!sourceStudy;
+        bool single=argc==6&&!wallops&&!sourceStudy&&!paired;
         if(single&&std::string(argv[5])!="single")return 2;
         std::vector<std::string> modes={"base","wet","flux","wall","labels","joint","no_remap","no_repair",
                                         "defect","carry","raw_carry","contact","zero_q"};
@@ -195,6 +196,13 @@ int main(int argc,char** argv){
             modes.clear();
             for(std::string method:{"wet","radial","support","combined"})
                 for(std::string test:{"base","lag_l","wet"})modes.push_back(method+"_"+test);
+        }
+        if(paired){
+            modes.clear();
+            for(std::string method:{"wet","support"})
+                for(std::string form:{"independent","edge","affine"})
+                    for(std::string test:{"base","wet","zero_q"})
+                        modes.push_back(method+"_"+form+"_"+test);
         }
         if(sourceStudy)modes={"base","wet","lag_l","lag_d"};
         int k,num;
@@ -225,15 +233,24 @@ int main(int argc,char** argv){
                     z.geometricPressure=method=="support"||method=="combined";
                     z.radialPressure=method=="radial"||method=="combined";
                 }
+                if(paired){
+                    auto split=name.find('_'),end=name.find('_',split+1);
+                    auto form=name.substr(split+1,end-split-1);
+                    z.geometricPressure=name.substr(0,split)=="support";
+                    z.wallDiv=form=="affine"?WallDivergence::Affine:
+                              form=="edge"?WallDivergence::Edge:WallDivergence::Independent;
+                    mode=name.substr(end+1);
+                }
                 try{
                     auto r=project(c,false,solver.get());
                     double dp=maxdiff(a->p,r.pressure),dd=maxdiff(a->dp,r.divPressure);
-                    if(name=="base"||name=="wet_base"){
+                    if(name=="base"||name=="wet_base"||name=="wet_independent_base"){
                         if(dp>.01||dd>.01||r.surface!=a->fs||r.order!=a->order)
                             throw Error(7,"base replay mismatch step "+std::to_string(k)+" Pa "+std::to_string(dp)+" D "+std::to_string(dd));
                         detail(c,r,ids,log);
                     }
-                    if(wallops){
+                    if(wallops||paired){
+                        const auto& div=r.ppeDiv.empty()?r.div:r.ppeDiv;
                         if(r.surface!=a->fs)throw Error(7,"mask changed");
                         for(int i:ids){
                             double diagonal=0,nb=0,wall=0,l1=0,peak=0;
@@ -249,8 +266,8 @@ int main(int argc,char** argv){
                             }
                             double inv=diagonal>0?1./diagonal:NAN;
                             rows<<k<<','<<i<<','<<name<<','<<r.order[i]<<','<<diagonal<<','<<l1*inv
-                                <<','<<peak*inv<<','<<point<<','<<-c.rho*h*h*r.div[i]*inv/c.dt
-                                <<','<<wall*inv<<','<<nb*inv<<','<<r.div[i]-a->d[i]<<'\n';
+                                <<','<<peak*inv<<','<<point<<','<<-c.rho*h*h*div[i]*inv/c.dt
+                                <<','<<wall*inv<<','<<nb*inv<<','<<div[i]-a->d[i]<<'\n';
                         }
                     }
                     double p1=probe(*a,r.pressure,h,z.width,c.probeDiameter);
@@ -259,7 +276,7 @@ int main(int argc,char** argv){
                         out<<k<<','<<i<<','<<name<<",1,"<<r.pressure[i]<<','<<p1<<','<<ds<<','<<dpost<<','
                            <<(r.surface[i]?NAN:r.divPressure[i])<<','<<dp<<','<<dd<<','<<r.report.residual<<','<<r.report.tolerance<<'\n';
                 }catch(const Error& e){
-                    if(name=="base"||name=="wet_base"||e.code==7)throw;
+                    if(name=="base"||name=="wet_base"||name=="wet_independent_base"||e.code==7)throw;
                     std::cerr<<k<<" "<<name<<" "<<e.what()<<"\n";
                     for(int i:ids)out<<k<<','<<i<<','<<name<<",0,nan,nan,nan,nan,nan,nan,nan,nan,nan\n";
                 }
