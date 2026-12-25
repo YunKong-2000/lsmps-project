@@ -44,6 +44,7 @@ struct Settings {
     bool confirm=false,regular=false,tensor=false,unilateral=false,protectWall=false;
     bool clearanceShift=false;
     bool predictShift=false,slideShift=false;
+    bool geometricPressure=false,radialPressure=false;
     double adaptiveCap=0,volumeShift=0;
     double tensorGain=.02,shiftTime=0;
     Remap remap=Remap::Taylor;

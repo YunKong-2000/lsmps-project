@@ -51,6 +51,10 @@ function(register_tests target)
     add_test(NAME ${target}.shift_control COMMAND ${target} --case dam_break --dp .0125
              --dt-max .0005 --steps 20 --shift tensor --shift-time .0005 --remap kinetic --splash
              --predict-shift --adaptive-cap .04 --slide-shift --volume-shift 1 --shift-audit --check)
+    foreach(wall support radial combined)
+      add_test(NAME ${target}.pressure_wall.${wall} COMMAND ${target} --case dam_break --dp .0125
+               --dt-max .0005 --steps 15 --pressure-wall ${wall} --splash --check)
+    endforeach()
     foreach(detector count cone sector disk shibata)
       add_test(NAME ${target}.surface.${detector} COMMAND ${target} --case dam_break --dp .0125
                --steps 15 --dt-max .0005 --splash --surface ${detector} --surface-range 1.8 --check)

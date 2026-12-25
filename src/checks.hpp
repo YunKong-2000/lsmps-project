@@ -118,6 +118,28 @@ inline void test_cloud(bool perturb,bool barrier,bool tank=false){
     auto a=gx.p,b=gy.p,l=lap.p;
     I flag(fluid);
     auto status=flag.p;
+    if(tank){
+        each(fluid,LS_FOR(int i){
+            status[i]=!radial_pressure(st,i,st.base,a,b,l);
+        });
+        check_status(flag,"radial pressure moments");
+        auto cx=gx.host(),cy=gy.host(),cl=lap.host();
+        for(int i=0;i<fluid;++i){
+            double px=0,py=0,laplace=0;
+            for(int k=ptr[i];k<ptr[i+1];++k){
+                int j=col[k];
+                double X=x[j]-x[i],Y=y[j]-y[i];
+                double val=X-2*Y+.3*(X*X+Y*Y);
+                if(j>=fluid){
+                    auto w=walls[j-fluid];
+                    val=(1+.6*X)*w.nx+(-2+.6*Y)*w.ny;
+                }
+                px+=cx[k]*val;py+=cy[k]*val;laplace+=cl[k]*val;
+            }
+            if(!(fabs(px-1)<1.e-9&&fabs(py+2)<1.e-9&&fabs(laplace-1.2)<1.e-9))
+                throw Error(6,"inconsistent radial Neumann row");
+        }
+    }
     each(fluid,LS_FOR(int i){status[i]=!st.weights(i,3.1,a,b,l);});
     check_status(flag,"polynomial test");
     auto ax=gx.host(),ay=gy.host(),al=lap.host();

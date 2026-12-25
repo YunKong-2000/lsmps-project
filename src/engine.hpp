@@ -1,5 +1,6 @@
 #pragma once
 #include "impact.hpp"
+#include "pressure_wall.hpp"
 #include "compatible.hpp"
 #include "local.hpp"
 #include <iomanip>
@@ -81,7 +82,7 @@ inline Vec measure_divergence(Stencil st,double* U,double* V,const int* low,cons
     int* fail=flags.p;
     traces(st,U,V,z.channel,z.rough);
     each(st.q.fluid,LS_FOR(int i){
-        if(low[i]&&low[i]!=3)df[i]=0;
+        if(low[i]==1||low[i]==2)df[i]=0;
         else if(!st.divergence(i,again[i]?st.expanded:st.base,U,V,df[i]))fail[i]=4;
     });
     check_status(flags,"pressure correction divergence");
@@ -226,10 +227,17 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
             d[i]=0;
         }
         biasOut[i]=qualityRow.bias;ratioOut[i]=qualityRow.ratio;
-        if(z.dynamic&&!z.channel&&!mask[i] && (qualityRow.ratio<z.ratio||qualityRow.bias>z.bias)){
-            if(!rescue_row(st,i,wx,wy,L)){fail[i]=8;return;}
-            low[i]=3;
-            qualityRow=quality(st,i,radius,wx,wy,L);
+        if(z.dynamic&&!z.channel&&!mask[i]){
+            bool rescue=qualityRow.ratio<z.ratio||qualityRow.bias>z.bias;
+            if((z.geometricPressure||z.radialPressure)&&has_solid(st,i)){
+                low[i]=wall_pressure_row(st,i,z,rescue,wx,wy,L);
+                if(low[i]<0){fail[i]=8;return;}
+                qualityRow=quality(st,i,radius,wx,wy,L);
+            }else if(rescue){
+                if(!rescue_row(st,i,wx,wy,L)){fail[i]=8;return;}
+                low[i]=3;
+                qualityRow=quality(st,i,radius,wx,wy,L);
+            }
         }
         if(!mask[i] && !(z.channel&&x[i]>z.width-h) && !(qualityRow.diagonal>1e-12)){fail[i]=3;return;}
         double gain=0;
@@ -423,7 +431,7 @@ Result project(const Case& c,bool dump,LinearSolver* alternate){
     });
     traces(st,U,V,z.channel,z.rough);
     each(n,LS_FOR(int i){
-        if(low[i]&&low[i]!=3)df[i]=0;
+        if(low[i]==1||low[i]==2)df[i]=0;
         else if(!st.divergence(i,again[i]?st.expanded:st.base,U,V,df[i])) fail[i]=4;
         if(!(fabs(X[i])+fabs(Y[i])+fabs(U[i])+fabs(V[i])+fabs(pr[i])+fabs(df[i])<1.e300))
             fail[i]=5;

@@ -144,6 +144,10 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(compatible && ((!dam&&c.name!="hydrostatic")||z.filter>0||args.pair>0))
         throw Error(2,"compatible projection requires dam_break or hydrostatic with --filter 0 and no pair damping");
     z.projectionIters=compatible?args.projectionIters:0;
+    if(args.pressureWall!="wet"&&(!z.openTank||z.coupled||z.typeB||z.ddc||z.smooth||z.rankRepair))
+        throw Error(2,"pressure wall experiment requires solid tank without local operator changes");
+    z.geometricPressure=args.pressureWall=="support"||args.pressureWall=="combined";
+    z.radialPressure=args.pressureWall=="radial"||args.pressureWall=="combined";
     z.wallWeight=args.wallWeight;z.surfaceRows=args.surfaceRows;
     if(args.scanRadius)z.scanRadius=args.scanRadius;
     if(args.coneAngle)z.coneAngle=args.coneAngle;
@@ -199,7 +203,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
         save(path/"stabilization.json",[&](auto& o){
             o<<J{
                  {"remap",args.remap},{"shift_time_s",z.shiftTime},{"freeze_surface_shift",z.freezeSurface},
-                 {"predict_shift",z.predictShift},{"slide_shift",z.slideShift},
+                 {"pressure_wall",args.pressureWall},{"predict_shift",z.predictShift},{"slide_shift",z.slideShift},
                  {"adaptive_cap",z.adaptiveCap},{"volume_shift",z.volumeShift},
                  {"shift_audit",z.shiftAudit},{"filter",z.filter},{"pair_viscosity",z.viscosityPair},
                  {"volume_gain",0},{"reentry",0},{"splash_enabled",z.splash},{"rank_repair",z.rankRepair},
@@ -250,7 +254,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
     if(!path.empty()){
         for(auto* o:{&stats,&probe,&attempts}){o->exceptions(std::ios::badbit|std::ios::failbit);*o<<std::setprecision(17);}
         stats.open(path/"steps.csv");probe.open(path/"probes.csv");attempts.open(path/"attempts.csv");
-        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected,pair_delta_E,pressure_div_rms,linear_before,linear_after,repair_iters,repair_converged,repair_skipped,repair_max_dv,repair_delta_E,repair_div_rms,splash_count,splash_enter,splash_leave,rank_pressure,rank_velocity,ridge_count,type_b_rows,coupled_rows,ddc_rows,smooth_rows,type_b_fallback,gradient_fallback,smooth_skipped,tensor_sites,wall_away_count,coverage_stops,shift_px,shift_py,shift_dL,shift_dU,shift_dMechanical,shift_path_m,shift_scale,shift_rejected,radial_sites,raised_cap_sites,slide_sites,volume_sites,psi_iters,psi_residual,psi_tolerance,close_pairs,tight_pairs,min_after_h\n";
+        stats<<"step,t,dt,n_before,n_after,surface,flips,risk,expanded,low_order,iterations,true_residual,tolerance,div_before_rms,div_after_rms,p_min,p_max,u_max,kinetic_J_m,front_m,gap_m,contacts,impulse_Ns_m,shift_max_m,shift_dE,shift_dP,injected,removed,area_target,slot_area_change,step_ms,center_p,angular_momentum,profile_L2,drop_rel,slot_error,predictor_clipped,linear_gradient,ballistic,graph_rows,arc_rejected,pair_delta_E,pressure_div_rms,linear_before,linear_after,repair_iters,repair_converged,repair_skipped,repair_max_dv,repair_delta_E,repair_div_rms,splash_count,splash_enter,splash_leave,rank_pressure,rank_velocity,ridge_count,type_b_rows,coupled_rows,ddc_rows,smooth_rows,type_b_fallback,gradient_fallback,smooth_skipped,tensor_sites,wall_away_count,coverage_stops,shift_px,shift_py,shift_dL,shift_dU,shift_dMechanical,shift_path_m,shift_scale,shift_rejected,radial_sites,raised_cap_sites,slide_sites,volume_sites,psi_iters,psi_residual,psi_tolerance,close_pairs,tight_pairs,min_after_h,radial_pressure_rows\n";
         probe<<"t,quantity,position,value,wet\n";
         attempts<<"step,t,dt,attempt,status,reason\n";
         fs::create_directories(path/"fields");
@@ -394,14 +398,14 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
             }
         }
         dissipated-=r.pairDE;
-        int guarded=0,first=0,free=0,graph=0,removedTags=0;
+        int guarded=0,first=0,free=0,graph=0,radial=0,removedTags=0;
         const auto& fix=r.repair;
         repairSteps+=fix.iterations;repairConverged+=fix.converged;
         repairEnergy+=fix.energy;
         repairChange=std::max(repairChange,fix.maxChange);
         double rawDiv=0,repairDiv=0;
         for(size_t i=0;i<n;++i){
-            guarded+=r.guard[i];first+=r.order[i]==1;free+=r.order[i]==2;graph+=r.order[i]==3;
+            guarded+=r.guard[i];first+=r.order[i]==1;free+=r.order[i]==2;graph+=r.order[i]==3;radial+=r.order[i]==4;
             removedTags+=r.provisional[i]&&!r.surface[i];
             if(!r.surface[i]){
                 rawDiv+=r.divPressure[i]*r.divPressure[i];
@@ -441,7 +445,7 @@ static void evolve(Case& c,const Args& args,const fs::path& path,J& summary){
                      <<','<<r.shiftEnergy+r.shiftPotential<<','<<r.shiftPath<<','<<r.shiftScale<<','<<r.shiftRejected
                      <<','<<r.radialSites<<','<<r.raisedSites<<','<<r.slideSites<<','<<r.volumeSites
                      <<','<<r.volumeSolve.iterations<<','<<r.volumeSolve.residual<<','<<r.volumeSolve.tolerance
-                     <<','<<r.closePairs<<','<<r.tightPairs<<','<<r.minAfter<<'\n';
+                     <<','<<r.closePairs<<','<<r.tightPairs<<','<<r.minAfter<<','<<radial<<'\n';
             }
             if(accepted%z.flush==0||last){stats.flush();probe.flush();}
             if(scheduled){
